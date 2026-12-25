@@ -291,6 +291,7 @@ $('export').onclick = async () => {
   try {
     file = await pickFile(name);
     refresh();
+    $('progress').scrollIntoView({ block: 'nearest' });
     const { blob } = await exportVideo({
       clip, look: { ...look }, video: { ...video }, writable: file?.writable, signal: exporting.signal,
       onProgress(done, frame) {
@@ -308,6 +309,7 @@ $('export').onclick = async () => {
     }
   }
   exporting = null; refresh();
+  if (result) $('result').scrollIntoView({ block: 'nearest' });
 };
 $('cancel').onclick = () => exporting?.abort();
 
