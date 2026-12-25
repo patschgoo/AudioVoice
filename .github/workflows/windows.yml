@@ -1,0 +1,25 @@
+name: Windows app
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run dist
+      - run: choco install ffmpeg -y --no-progress
+      - name: Test the packaged app
+        run: node tests/desktop.test.js
+        env: { APP_EXE: dist/win-unpacked/AudioVoice.exe }
+      - uses: actions/upload-artifact@v4
+        with: { name: AudioVoice-Windows, path: dist/AudioVoice-*.exe, if-no-files-found: error }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: test-output, path: test-output/, if-no-files-found: ignore }

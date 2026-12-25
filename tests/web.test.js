@@ -1,0 +1,109 @@
+const { chromium } = require('playwright-core');
+const { serve } = require('./serve.js');
+const { OUT, assert, run, writeWav, probe, near, choose, exportTo } = require('./flow.js');
+
+(async () => {
+  const mic = writeWav('mic.wav', { rate: 48000, channels: 1, from: 0 }), sync = writeWav('sync.wav');
+  const server = await serve(0);
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_PATH || undefined, channel: process.env.CHROMIUM_PATH ? undefined : 'chrome',
+    args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${mic}`],
+  });
+  const errors = [];
+  const open = async () => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, permissions: ['microphone'] });
+    const page = await context.newPage();
+    page.on('pageerror', e => errors.push(e.message));
+    page.on('console', m => m.type() === 'error' && errors.push(`${m.text()} ${m.location().url}`));
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    return page;
+  };
+
+  // The journeys are independent, so each gets its own window and they run together.
+  const live = async () => {
+    const page = await open();
+    // Live: record, change style while recording, stop, export.
+    await page.click('#record');
+    await page.waitForSelector('#live:not([hidden])');
+    await page.waitForTimeout(1500);
+    await page.getByRole('button', { name: 'Ring' }).click();
+    await page.screenshot({ path: `${OUT}/recording.png` });
+    await page.waitForTimeout(1000);
+    await page.click('#record');
+    await page.waitForSelector('#live', { state: 'hidden' });
+    const recorded = await page.evaluate(() => +document.getElementById('time').textContent.split('/ 0:')[1]);
+    assert.ok(recorded >= 2, `recorded ${recorded} s`);
+    await choose(page, ['720p', '30 fps', 'WebM', 'Tall 9:16']);
+    const info = probe(await exportTo(page, 'live.webm'));
+    assert.equal(info.size, '720x1280');
+    assert.match(run('ffmpeg', ['-i', `${OUT}/live.webm`, '-af', 'volumedetect', '-f', 'null', '-']), /max_volume: -[0-9]\./, 'the voice is in the video');
+
+  };
+
+  const file = async () => {
+    const page = await open();
+    // File: a stereo 44.1 kHz recording, 1080p60. Sound and picture must start together.
+    await page.setInputFiles('#file', sync);
+    await page.waitForFunction(() => document.getElementById('source').textContent === 'sync');
+    await page.getByRole('button', { name: 'Scope' }).click();
+    await page.uncheck('#grid');
+    await choose(page, ['1080p', '60 fps', 'MP4', 'Wide 16:9']);
+    const video = await exportTo(page, 'sync.mp4'), info = probe(video);
+    assert.equal(info.size, '1920x1080'); assert.equal(info.frames, 120); assert.equal(info.channels, 2);
+    near(info.seconds, 2, 0.06, 'length');
+    const sound = +/silence_end: ([\d.]+)/.exec(run('ffmpeg', ['-i', video, '-af', 'silencedetect=n=-30dB:d=0.3', '-f', 'null', '-']))[1];
+    // First frame whose upper edge of the first trace's swing is lit.
+    const luma = run('ffmpeg', ['-i', video, '-vf', 'crop=iw:ih*0.1:0:ih*0.12,signalstats,metadata=print:key=lavfi.signalstats.YMAX', '-an', '-f', 'null', '-']);
+    const times = [...luma.matchAll(/pts_time:([\d.]+)[\s\S]*?YMAX=(\d+)/g)].map(m => [+m[1], +m[2]]);
+    const picture = times.find(([, y]) => y > 90)[0];
+    console.log({ sound, picture });
+    near(sound, 1, 0.03, 'sound starts'); near(picture, 1, 0.05, 'picture starts');
+
+  };
+
+  const sizes = async () => {
+    const page = await open();
+    // Every quality and shape has the promised size.
+    await page.setInputFiles('#file', writeWav('short.wav', { seconds: 1, from: 0 }));
+    await page.waitForFunction(() => document.getElementById('source').textContent === 'short');
+    await choose(page, ['30 fps']);
+    for (const [quality, size] of [['2K', '2560x1440'], ['4K', '3840x2160']]) {
+      await choose(page, [quality]);
+      assert.equal(probe(await exportTo(page, `${quality}.mp4`)).size, size);
+    }
+
+  };
+
+  const disk = async () => {
+    const page = await open();
+    // Streaming to disk, through the same code the save dialog uses.
+    await page.setInputFiles('#file', writeWav('disk.wav', { seconds: 1, from: 0 }));
+    await page.waitForFunction(() => document.getElementById('source').textContent === 'disk');
+    await choose(page, ['720p']);
+    const streamed = await page.evaluate(async () => {
+      const root = await navigator.storage.getDirectory(), handle = await root.getFileHandle('stream.mp4', { create: true });
+      globalThis.showSaveFilePicker = async () => handle;
+      document.getElementById('export').click();
+      while (!document.getElementById('resultText').textContent.startsWith('Saved')) await new Promise(r => setTimeout(r, 100));
+      return new Promise(async done => { const r = new FileReader(); r.onload = () => done(r.result.split(',')[1]); r.readAsDataURL(await handle.getFile()); });
+    });
+    require('node:fs').writeFileSync(`${OUT}/stream.mp4`, Buffer.from(streamed, 'base64'));
+    assert.equal(probe(`${OUT}/stream.mp4`).frames, 30);
+
+    // Cancel leaves the app usable; a file that is not audio is explained.
+    await page.evaluate(() => { globalThis.showSaveFilePicker = undefined; });
+    await choose(page, ['4K']);
+    await page.click('#export'); await page.click('#cancel');
+    await page.waitForSelector('#progress', { state: 'hidden' });
+    assert.equal(await page.isEnabled('#record'), true); assert.equal(await page.isVisible('#result'), false);
+    await page.setInputFiles('#file', __filename);
+    await page.waitForSelector('#notice:not([hidden])');
+    assert.match(await page.textContent('#notice'), /could not be opened/);
+
+  };
+
+  await Promise.all([live(), file(), sizes(), disk()]);
+  assert.deepEqual(errors, []);
+  await browser.close(); server.close();
+  console.log('web: all passed');
+})().catch(e => { console.error(e); process.exit(1); });

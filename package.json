@@ -1,0 +1,43 @@
+{
+  "name": "audiovoice",
+  "productName": "AudioVoice",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Turn your voice or a recording into an oscilloscope video",
+  "author": "patschgoo",
+  "main": "desktop/main.js",
+  "scripts": {
+    "start": "electron .",
+    "web": "node tests/serve.js",
+    "test": "node tests/web.test.js",
+    "test:desktop": "node tests/desktop.test.js",
+    "dist": "electron-builder --win --x64 --publish never"
+  },
+  "build": {
+    "appId": "io.github.patschgoo.audiovoice",
+    "files": [
+      "desktop/**",
+      "www/**"
+    ],
+    "icon": "www/icon.png",
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "AudioVoice-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "AudioVoice-Portable-${version}.${ext}"
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "playwright-core": "^1.66.1"
+  }
+}
