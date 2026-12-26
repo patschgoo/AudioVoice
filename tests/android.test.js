@@ -60,7 +60,7 @@ setTimeout(() => { console.error('Gave up after 9 minutes'); process.exit(1); },
   await page.waitForSelector('#live:not([hidden])', { timeout: 15000 });
   await wait(1500);
   shot('android-recording');
-  await page.click('#record');
+  await page.evaluate(() => document.getElementById('record').click()); // a driven tap takes seconds on an emulator
   await page.waitForSelector('#live', { state: 'hidden' });
   assert.equal(await page.isVisible('#notice'), false, await page.textContent('#notice'));
   await choose(page, ['720p', '30 fps', 'MP4', 'Tall 9:16']);

@@ -88,6 +88,7 @@ input[type=color]::-webkit-color-swatch { border: 0; border-radius: 5px; }
 .progress { display: grid; grid-template-columns: minmax(0, 1fr) 48px auto; gap: 10px; align-items: center; margin-top: 10px; font-variant-numeric: tabular-nums; }
 progress { width: 100%; height: 12px; accent-color: var(--blue); }
 .result { margin-top: 14px; }
+.progress, .result { scroll-margin-bottom: 20px; }
 .result p { margin: 0; overflow-wrap: anywhere; }
 
 @media (max-width: 900px) {
