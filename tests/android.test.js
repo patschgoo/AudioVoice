@@ -1,0 +1,109 @@
+// Drives the installed app on a connected phone or emulator, over adb.
+const { _android } = require('playwright-core');
+const { execFileSync } = require('node:child_process');
+const fs = require('node:fs');
+const { OUT, assert, writeWav, probe, choose } = require('./flow.js');
+
+const PKG = 'io.github.patschgoo.audiovoice.test', FOLDER = '/sdcard/Movies/AudioVoice';
+const APK = process.env.APK || 'android/app/build/outputs/apk/debug/app-debug.apk';
+const adb = (...args) => execFileSync('adb', args, { encoding: 'utf8', maxBuffer: 1 << 28 });
+const wait = ms => new Promise(done => setTimeout(done, ms));
+const shot = name => fs.writeFileSync(`${OUT}/${name}.png`, execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 1 << 28 }));
+
+/** Tap a system button, such as the one in the permission dialog. */
+async function tap(pattern) {
+  for (let i = 0; i < 20; i++) {
+    let screen = '';
+    try { adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml'); screen = adb('shell', 'cat', '/sdcard/ui.xml'); } catch { /* screen still moving */ }
+    const node = screen.match(/<node [^>]*>/g)?.find(n => pattern.test(n));
+    if (node) {
+      const [x1, y1, x2, y2] = /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(node).slice(1).map(Number);
+      adb('shell', 'input', 'tap', String((x1 + x2) / 2 | 0), String((y1 + y2) / 2 | 0));
+      return;
+    }
+    await wait(500);
+  }
+  shot('android-no-button');
+  throw new Error(`No button matches ${pattern}`);
+}
+
+(async () => {
+  const wav = fs.readFileSync(writeWav('android.wav', { from: 0 })).toString('base64');
+  adb('install', '-r', APK);
+  adb('shell', 'rm', '-rf', FOLDER);
+  const [device] = await _android.devices();
+  adb('shell', 'am', 'start', '-W', '-n', `${PKG}/io.github.patschgoo.audiovoice.MainActivity`);
+  const page = await (await device.webView({ pkg: PKG })).page(), errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('console', m => m.type() === 'error' && errors.push(m.text()));
+  await page.waitForSelector('#styles button');
+  console.log(await page.evaluate(() => navigator.userAgent));
+
+  const exported = async name => {
+    await page.click('#export');
+    await page.waitForSelector('#result:not([hidden]), #notice:not([hidden])', { timeout: 240000 });
+    assert.equal(await page.isVisible('#result'), true, await page.textContent('#notice'));
+    const text = await page.textContent('#resultText'), file = /^Saved to Movies\/AudioVoice as (.+)$/.exec(text)?.[1];
+    assert.ok(file, text);
+    adb('pull', `${FOLDER}/${file}`, `${OUT}/${name}`);
+    return probe(`${OUT}/${name}`);
+  };
+
+  // Record through the real permission dialog.
+  const started = page.click('#record');
+  await tap(/permission_allow_foreground_only_button/);
+  await started;
+  await page.waitForSelector('#live:not([hidden])', { timeout: 15000 });
+  await wait(2500);
+  shot('android-recording');
+  await page.click('#record');
+  await page.waitForSelector('#live', { state: 'hidden' });
+  assert.equal(await page.isVisible('#notice'), false, await page.textContent('#notice'));
+  await choose(page, ['720p', '30 fps', 'MP4', 'Tall 9:16']);
+  await wait(500);
+  const live = await exported('android-live.mp4');
+  assert.equal(live.size, '720x1280'); assert.equal(live.video, 'h264'); assert.equal(live.audio, 'aac');
+  assert.ok(live.seconds > 1.5, `recorded ${live.seconds} s`);
+  shot('android-saved');
+
+  // Open a file, then export it at every quality this device can encode.
+  await page.evaluate(async data => {
+    const bytes = Uint8Array.from(atob(data), c => c.charCodeAt(0)), files = new DataTransfer();
+    files.items.add(new File([bytes], 'tone.wav', { type: 'audio/wav' }));
+    const input = document.getElementById('file');
+    input.files = files.files; input.dispatchEvent(new Event('change'));
+  }, wav);
+  await page.waitForFunction(() => document.getElementById('source').textContent === 'tone');
+  await choose(page, ['Wide 16:9']);
+  for (const [quality, size] of [['1080p', '1920x1080'], ['4K', '3840x2160']]) {
+    await choose(page, [quality]);
+    await wait(700);
+    if (await page.isDisabled('#export')) { console.log(`${quality}: ${await page.textContent('#estimate')}`); continue; }
+    const info = await exported(`android-${quality}.mp4`);
+    assert.equal(info.size, size); assert.equal(info.frames, 60);
+  }
+
+  // Cancel leaves nothing behind in the gallery.
+  const before = adb('shell', 'ls', '-A', FOLDER);
+  await choose(page, ['720p']);
+  await wait(700);
+  await page.click('#export'); await page.click('#cancel');
+  await page.waitForSelector('#progress', { state: 'hidden' });
+  await wait(500);
+  assert.equal(adb('shell', 'ls', '-A', FOLDER), before);
+
+  // Leaving with Back during a recording keeps the take.
+  await page.click('#record');
+  await page.waitForSelector('#live:not([hidden])');
+  await wait(1500);
+  adb('shell', 'input', 'keyevent', 'BACK');
+  await wait(1500);
+  adb('shell', 'am', 'start', '-W', '-n', `${PKG}/io.github.patschgoo.audiovoice.MainActivity`);
+  await page.waitForSelector('#notice:not([hidden])');
+  assert.match(await page.textContent('#notice'), /kept/);
+  assert.match(await page.textContent('#source'), /^recording /);
+
+  assert.deepEqual(errors, []);
+  await device.close();
+  console.log('android: all passed');
+})().catch(e => { console.error(e); try { shot('android-failure'); } catch { /* no device */ } process.exit(1); });

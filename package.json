@@ -1,7 +1,7 @@
 {
   "name": "audiovoice",
   "productName": "AudioVoice",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Turn your voice or a recording into an oscilloscope video",
   "author": "patschgoo",
@@ -11,7 +11,9 @@
     "web": "node tests/serve.js",
     "test": "node tests/web.test.js",
     "test:desktop": "node tests/desktop.test.js",
-    "dist": "electron-builder --win --x64 --publish never"
+    "dist": "electron-builder --win --x64 --publish never",
+    "android": "cap sync android && cd android && ./gradlew assembleDebug",
+    "test:android": "node tests/android.test.js"
   },
   "build": {
     "appId": "io.github.patschgoo.audiovoice",
@@ -29,13 +31,16 @@
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
-      "artifactName": "AudioVoice-Setup-${version}.${ext}"
+      "artifactName": "AudioVoice-Setup.${ext}"
     },
     "portable": {
-      "artifactName": "AudioVoice-Portable-${version}.${ext}"
+      "artifactName": "AudioVoice-Portable.${ext}"
     }
   },
   "devDependencies": {
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/cli": "^9.2.1",
+    "@capacitor/core": "^9.2.1",
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
     "playwright-core": "^1.66.1"

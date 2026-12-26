@@ -2,6 +2,7 @@ import { sampleClip } from './clip.js';
 import { STYLES, draw } from './render.js';
 import { PALETTES } from './palettes.js';
 import { startRecording, decode } from './mic.js';
+import { isAndroidApp, keepAwake, createVideo, shareVideo } from './android.js';
 import { QUALITIES, SHAPES, CODEC_NAMES, frameSize, estimateBytes, findCodecs, exportVideo } from './export.js';
 
 const $ = id => document.getElementById(id);
@@ -109,6 +110,7 @@ function refresh() {
   $('progress').hidden = !busy;
   $('result').hidden = !result || busy;
   updateEstimate();
+  keepAwake(!!recording || busy);
   dirty = true;
 }
 
@@ -146,6 +148,7 @@ async function record() {
     listMicrophones();
   } catch (error) {
     notice(error.name === 'NotFoundError' ? 'No microphone was found. Connect one, or open an audio file instead.'
+      : error.name === 'NotAllowedError' && isAndroidApp ? 'AudioVoice may not use the microphone. Allow it in Android Settings, Apps, AudioVoice, Permissions, then press Record again.'
       : error.name === 'NotAllowedError' ? 'The microphone is blocked here. Allow it for this page and press Record again. Inside the Claude phone app it is not available, so open this page in your browser, or open an audio file.'
       : `The microphone could not start (${error.message}). Another app may be using it.`);
   }
@@ -160,6 +163,11 @@ async function stopRecording() {
   clip.name = `recording ${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')} ${String(at.getHours()).padStart(2, '0')}.${String(at.getMinutes()).padStart(2, '0')}`;
   setClip(clip);
 }
+
+// Android silences the microphone for apps in the background, so end the take there.
+document.addEventListener('visibilitychange', () => {
+  if (isAndroidApp && document.hidden && recording) stopRecording().then(() => notice('Recording stopped because you left the app. What you recorded so far is kept.'));
+});
 
 async function openFile(file) {
   if (!file || recording || exporting || starting) return;
@@ -272,6 +280,7 @@ async function updateEstimate() {
 
 /** Where the system has a save dialog, stream straight to disk: a long 4K video may not fit in memory. */
 async function pickFile(name) {
+  if (isAndroidApp) return createVideo(name);
   if (!globalThis.showSaveFilePicker) return null;
   try {
     const handle = await showSaveFilePicker({ suggestedName: name, types: [{ description: 'Video', accept: { [`video/${video.format}`]: [`.${video.format}`] } }] });
@@ -299,10 +308,12 @@ $('export').onclick = async () => {
         screenCtx.drawImage(frame, 0, 0, screen.width, screen.height);
       },
     });
-    result = { blob, name: file?.name ?? name };
-    $('resultText').textContent = blob ? `Your video is ready: ${result.name}, ${size(blob.size)}` : `Saved ${result.name}`;
+    result = { blob, name: file?.name ?? name, uri: file?.uri };
+    $('resultText').textContent = blob ? `Your video is ready: ${result.name}, ${size(blob.size)}` : isAndroidApp ? `Saved to ${file.folder} as ${result.name}` : `Saved ${result.name}`;
     $('save').hidden = !blob;
+    $('share').hidden = !result.uri;
   } catch (error) {
+    await file?.discard?.().catch(() => {});
     if (error.name !== 'AbortError') {
       console.error(error);
       notice(error.name === 'QuotaExceededError' ? 'There is not enough free disk space for this video.' : 'The video could not be finished on this device. Try a lower quality, 30 fps, or the other file type.');
@@ -311,6 +322,7 @@ $('export').onclick = async () => {
   exporting = null; refresh();
   if (result) $('result').scrollIntoView({ block: 'nearest' });
 };
+$('share').onclick = () => shareVideo(result).catch(() => notice('Sharing did not open. The video is saved in your gallery.'));
 $('cancel').onclick = () => exporting?.abort();
 
 $('save').onclick = async () => {

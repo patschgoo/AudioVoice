@@ -89,7 +89,7 @@ export async function exportVideo({ clip, look, video, writable, signal, onProgr
   const canvas = Object.assign(document.createElement('canvas'), { width, height });
   const ctx = canvas.getContext('2d', { alpha: false });
 
-  const target = writable ? new StreamTarget(writable, { chunked: true }) : new BufferTarget();
+  const target = writable ? new StreamTarget(writable, { chunked: true, chunkSize: 4 * 1024 * 1024 }) : new BufferTarget();
   const format = video.format === 'mp4' ? new Mp4OutputFormat({ fastStart: writable ? false : 'in-memory' }) : new WebMOutputFormat();
   const output = new Output({ format, target });
   const picture = new CanvasSource(canvas, { codec: codecs.video, bitrate: bitrate(video), keyFrameInterval: 2 });

@@ -1,0 +1,78 @@
+name: Apps
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run dist
+      - run: choco install ffmpeg -y --no-progress
+      - name: Test the packaged app
+        run: node tests/desktop.test.js
+        env: { APP_EXE: dist/win-unpacked/AudioVoice.exe }
+      - uses: actions/upload-artifact@v4
+        with: { name: AudioVoice-Windows, path: dist/AudioVoice-*.exe, if-no-files-found: error }
+
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - run: npm ci
+      - run: npx cap sync android
+      - run: ./gradlew assembleDebug -PversionCode=${{ github.run_number }}
+        working-directory: android
+      - run: cp android/app/build/outputs/apk/debug/app-debug.apk AudioVoice.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: AudioVoice-Android, path: AudioVoice.apk, if-no-files-found: error }
+      - name: Allow hardware acceleration for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Test on an emulated phone
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          ram-size: 4096M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: APK=AudioVoice.apk node tests/android.test.js
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: test-output-android, path: test-output/, if-no-files-found: ignore }
+
+  # Keeps one "preview" release with the newest tested build, so its download links never change.
+  publish:
+    needs: [windows, android]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: publish
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { pattern: AudioVoice-*, merge-multiple: true, path: files }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          notes="Newest tested build, from commit ${GITHUB_SHA::7}. Test builds: Windows and Android both warn that they do not know the app."
+          gh release view preview >/dev/null 2>&1 || gh release create preview --prerelease --title "AudioVoice preview" --notes "$notes" --target "$GITHUB_SHA"
+          gh release edit preview --notes "$notes"
+          gh release upload preview files/* --clobber
