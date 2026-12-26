@@ -89,7 +89,15 @@ export async function exportVideo({ clip, look, video, writable, signal, onProgr
   const canvas = Object.assign(document.createElement('canvas'), { width, height });
   const ctx = canvas.getContext('2d', { alpha: false });
 
-  const target = writable ? new StreamTarget(writable, { chunked: true, chunkSize: 4 * 1024 * 1024 }) : new BufferTarget();
+  // Cancelling closes the muxer's stream like a normal end. Turn that into an abort, or half a video would be kept.
+  const file = writable?.getWriter();
+  let failed = false;
+  const sink = file && new WritableStream({
+    write: chunk => file.write(chunk),
+    close: () => (failed ? file.abort() : file.close()),
+    abort: reason => file.abort(reason),
+  });
+  const target = sink ? new StreamTarget(sink, { chunked: true, chunkSize: 4 * 1024 * 1024 }) : new BufferTarget();
   const format = video.format === 'mp4' ? new Mp4OutputFormat({ fastStart: writable ? false : 'in-memory' }) : new WebMOutputFormat();
   const output = new Output({ format, target });
   const picture = new CanvasSource(canvas, { codec: codecs.video, bitrate: bitrate(video), keyFrameInterval: 2 });
@@ -115,7 +123,9 @@ export async function exportVideo({ clip, look, video, writable, signal, onProgr
     await output.finalize();
     onProgress(1, canvas);
   } catch (error) {
+    failed = true;
     if (output.state !== 'finalized') await output.cancel().catch(() => {});
+    await file?.abort().catch(() => {});
     throw error;
   }
   return { codecs, blob: writable ? null : new Blob([target.buffer], { type: `video/${video.format}` }) };

@@ -284,7 +284,11 @@ async function pickFile(name) {
   if (!globalThis.showSaveFilePicker) return null;
   try {
     const handle = await showSaveFilePicker({ suggestedName: name, types: [{ description: 'Video', accept: { [`video/${video.format}`]: [`.${video.format}`] } }] });
-    return { name: handle.name, writable: await handle.createWritable() };
+    return {
+      name: handle.name,
+      writable: await handle.createWritable(),
+      discard: async () => { if (!(await handle.getFile()).size) await handle.remove?.(); }, // the dialog made an empty file
+    };
   } catch (error) {
     if (error.name === 'AbortError') throw error;
     return null; // for example inside a sandboxed frame

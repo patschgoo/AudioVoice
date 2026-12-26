@@ -90,6 +90,13 @@ const { OUT, assert, run, writeWav, probe, near, choose, exportTo } = require('.
     require('node:fs').writeFileSync(`${OUT}/stream.mp4`, Buffer.from(streamed, 'base64'));
     assert.equal(probe(`${OUT}/stream.mp4`).frames, 30);
 
+    // Cancelling an export over an existing file leaves that file as it was.
+    await choose(page, ['4K']);
+    await page.click('#export'); await page.click('#cancel');
+    await page.waitForSelector('#progress', { state: 'hidden' });
+    const kept = await page.evaluate(async () => (await (await (await navigator.storage.getDirectory()).getFileHandle('stream.mp4')).getFile()).size);
+    assert.equal(kept, require('node:fs').statSync(`${OUT}/stream.mp4`).size);
+
     // Cancel leaves the app usable; a file that is not audio is explained.
     await page.evaluate(() => { globalThis.showSaveFilePicker = undefined; });
     await choose(page, ['4K']);

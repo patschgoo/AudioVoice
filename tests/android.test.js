@@ -90,7 +90,7 @@ setTimeout(() => { console.error('Gave up after 9 minutes'); process.exit(1); },
 
   // Cancel leaves nothing behind in the gallery.
   const before = adb('shell', 'ls', '-A', FOLDER);
-  await choose(page, ['720p']);
+  await choose(page, ['4K']);
   await wait(700);
   await page.click('#export'); await page.click('#cancel');
   await page.waitForSelector('#progress', { state: 'hidden' });
