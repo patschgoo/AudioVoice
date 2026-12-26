@@ -339,7 +339,8 @@ async function updateEstimate() {
   if (run !== estimateRun) return;
   $('formatNote').hidden = !made.alpha;
   $('formatNote').textContent = made.format === 'mov' ? 'For editing programs such as Premiere Pro, After Effects, DaVinci Resolve and Final Cut. The files are large. If yours shows black instead, export an MP4 in the Green screen colors and remove the green there.'
-    : 'For OBS, websites and other programs that read transparent WebM. Many editing programs show it on black, so use MOV there.';
+    : 'For OBS, websites and other programs that read transparent WebM. Many editing programs show it on black. '
+    + (globalThis.claude?.use ? 'The Windows and Android apps can make MOV files for those.' : 'Use MOV there.');
   const { width, height } = frameSize(made);
   $('export').disabled = !!exporting || !!listening || !codecs;
   $('estimate').textContent = listening?.live ? 'Live view is not saved. To make a video, press Record.'
