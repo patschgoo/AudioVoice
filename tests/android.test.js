@@ -34,6 +34,8 @@ setTimeout(() => { console.error('Gave up after 15 minutes'); process.exit(1); }
   const wav = fs.readFileSync(writeWav('android.wav', { seconds: 0.5, from: 0 })).toString('base64');
   adb('install', '-r', APK);
   adb('shell', 'rm', '-rf', FOLDER);
+  // Android explains full screen once with a dialog of its own, which would take the Back key.
+  adb('shell', 'settings', 'put', 'secure', 'immersive_mode_confirmations', 'confirmed');
   const [device] = await _android.devices();
   adb('shell', 'am', 'start', '-W', '-n', `${PKG}/io.github.patschgoo.audiovoice.MainActivity`);
   const page = await (await device.webView({ pkg: PKG })).page(), errors = [];
@@ -109,6 +111,7 @@ setTimeout(() => { console.error('Gave up after 15 minutes'); process.exit(1); }
   await wait(2500);
   assert.equal(await page.evaluate(() => { const r = document.getElementById('screen').getBoundingClientRect(); return Math.abs(r.width - innerWidth) < 2 && Math.abs(r.height - innerHeight) < 2; }), true);
   assert.match(adb('shell', 'dumpsys window | grep -E "type=statusBars.*visible="'), /visible=false/);
+  console.log(adb('shell', 'dumpsys window | grep -E "mCurrentFocus"'));
   adb('shell', 'input', 'keyevent', 'BACK');
   for (let i = 0; i < 20 && await page.evaluate(() => document.body.classList.contains('full')); i++) await wait(500);
   assert.equal(await page.evaluate(() => document.body.classList.contains('full')), false);
