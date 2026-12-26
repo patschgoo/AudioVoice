@@ -115,6 +115,12 @@ public class VideoFilePlugin extends Plugin {
         });
     }
 
+    /** Android silences the microphone in the background, so the page ends a running recording here. */
+    @Override
+    protected void handleOnStop() {
+        getBridge().triggerWindowJSEvent("appleft");
+    }
+
     @Override
     protected void handleOnDestroy() {
         discardOpen();

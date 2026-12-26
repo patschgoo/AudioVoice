@@ -165,8 +165,8 @@ async function stopRecording() {
 }
 
 // Android silences the microphone for apps in the background, so end the take there.
-document.addEventListener('visibilitychange', () => {
-  if (isAndroidApp && document.hidden && recording) stopRecording().then(() => notice('Recording stopped because you left the app. What you recorded so far is kept.'));
+addEventListener('appleft', () => {
+  if (recording) stopRecording().then(() => notice('Recording stopped because you left the app. What you recorded so far is kept.'));
 });
 
 async function openFile(file) {
