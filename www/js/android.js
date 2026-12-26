@@ -1,8 +1,8 @@
-// Bridge to the Android app (VideoFilePlugin.java). In a browser or on Windows every call here is a no-op.
+// Bridge to the Android app (PhonePlugin.java). In a browser or on Windows every call here is a no-op.
 
 const capacitor = globalThis.Capacitor;
 export const isAndroidApp = capacitor?.getPlatform?.() === 'android';
-const call = (method, options = {}) => capacitor.nativePromise('VideoFile', method, options);
+const call = (method, options = {}) => capacitor.nativePromise('Phone', method, options);
 
 let awake = false;
 export function keepAwake(on) {
@@ -10,6 +10,8 @@ export function keepAwake(on) {
   awake = on;
   call('keepAwake', { on }).catch(() => {});
 }
+
+export const hideSystemBars = on => { if (isAndroidApp) call('fullScreen', { on }).catch(() => {}); };
 
 function base64(bytes) {
   let text = '';

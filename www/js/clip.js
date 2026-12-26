@@ -67,6 +67,16 @@ export class Clip {
     return out;
   }
 
+  /** Both channels as one, so a sound on one side only is not missed. */
+  readMix(start, out) {
+    this.read(0, start, out);
+    if (this.channels === 1) return out;
+    if (!(this.second?.length >= out.length)) this.second = new Float32Array(out.length);
+    const other = this.read(1, start, this.second.subarray(0, out.length));
+    for (let i = 0; i < out.length; i++) out[i] = (out[i] + other[i]) / 2;
+    return out;
+  }
+
   /** Typical loud level, so quiet voices still fill the screen. */
   level(live) {
     if (!live && this.cachedLevel) return this.cachedLevel;

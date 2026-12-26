@@ -9,14 +9,15 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        registerPlugin(VideoFilePlugin.class);
+        registerPlugin(PhonePlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         // Back leaves the app without closing it, so an unsaved recording is still there on return.
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
-                moveTaskToBack(true);
+                PhonePlugin phone = (PhonePlugin) getBridge().getPlugin("Phone").getInstance();
+                if (!phone.leaveFullScreen()) moveTaskToBack(true);
             }
         });
     }

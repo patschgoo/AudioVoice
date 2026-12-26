@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>AudioVoice</title>
-<meta name="claude:search" content="Audio oscilloscope and voice visualizer. Record your voice or open an audio file, watch it as a scope trace, ring, voice bars, spectrum or ridgeline, choose colors, and export a video with sound from 720p to 4K. Looks like a bench oscilloscope with a dark screen in a grey housing. Also known as an audiogram or waveform video maker.">
+<meta name="claude:search" content="Audio oscilloscope and voice visualizer. Record your voice or open an audio file, watch it in 26 styles such as scope trace, ring, voice bars, spectrum and ridgeline, split it into frequency lines, go full screen, and export a video with sound from 720p to 4K. Looks like a bench oscilloscope with a dark screen in a grey housing. Also known as an audiogram or waveform video maker.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="icon.png">
 <link rel="stylesheet" href="app.css">
@@ -18,6 +18,7 @@
     <div class="bezel" id="bezel">
       <canvas id="screen" role="img" aria-label="Live picture of the sound"></canvas>
       <p class="live" id="live" hidden>Recording <span id="liveTime">0:00</span></p>
+      <button id="full" class="full-button" aria-label="Full screen" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="fullIcon" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
       <p class="drop" id="drop" hidden>Drop to open</p>
     </div>
     <div class="transport">
@@ -37,7 +38,14 @@
   <aside class="panel" aria-label="Controls">
     <fieldset>
       <legend>Style</legend>
-      <div class="styles" id="styles"></div>
+      <div id="styles"></div>
+    </fieldset>
+    <fieldset>
+      <legend>Split by pitch</legend>
+      <div class="seg" id="lines" role="radiogroup" aria-label="Number of lines"></div>
+      <div class="seg" id="arrange" role="radiogroup" aria-label="Arrangement"></div>
+      <label class="check"><input type="checkbox" id="rainbow"> A color for each line</label>
+      <p class="fine" id="linesNote"></p>
     </fieldset>
     <fieldset>
       <legend>Colors</legend>

@@ -1,7 +1,9 @@
 // Log-spaced spectrum columns, one per 1/60 s, cached per clip.
 
 const SIZE = 2048, LOW = 70, HIGH = 9000;
-export const BANDS = 96, HOP = 1 / 60;
+export const BANDS = 96, HOP = 1 / 60, TILT = 0.22;
+/** Band number, with fraction, of a frequency. */
+export const bandOf = hz => BANDS * Math.log(hz / LOW) / Math.log(HIGH / LOW);
 const re = new Float32Array(SIZE), im = new Float32Array(SIZE), input = new Float32Array(SIZE);
 const hann = Float32Array.from({ length: SIZE }, (_, i) => 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (SIZE - 1)));
 const cos = Float32Array.from({ length: SIZE / 2 }, (_, i) => Math.cos(2 * Math.PI * i / SIZE));
@@ -36,7 +38,7 @@ export function column(clip, index) {
   if (!cache) caches.set(clip, cache = new Map());
   let bands = cache.get(index);
   if (bands) return bands;
-  clip.read(0, Math.round(index * HOP * clip.rate) - SIZE, input);
+  clip.readMix(Math.round(index * HOP * clip.rate) - SIZE, input);
   fft();
   bands = new Float32Array(BANDS);
   const bin = hz => hz * SIZE / clip.rate;
@@ -51,7 +53,7 @@ export function column(clip, index) {
       for (let i = Math.floor(from); i < end; i++) power = Math.max(power, re[i] ** 2 + im[i] ** 2);
     }
     // Voices lose energy towards the treble; tilt it back so the right side moves too.
-    bands[b] = 10 * Math.log10(power / (SIZE / 4) ** 2 + 1e-12) + b * 0.22;
+    bands[b] = 10 * Math.log10(power / (SIZE / 4) ** 2 + 1e-12) + b * TILT;
   }
   if (cache.size > 1500) cache.delete(cache.keys().next().value);
   cache.set(index, bands);

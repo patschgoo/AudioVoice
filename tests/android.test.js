@@ -104,6 +104,15 @@ setTimeout(() => { console.error('Gave up after 15 minutes'); process.exit(1); }
   await wait(500);
   assert.equal(adb('shell', 'ls', '-A', FOLDER), before);
 
+  // Full screen hides the system bars, and Back leaves it but not the app.
+  await page.evaluate(() => document.getElementById('full').click());
+  await wait(2500);
+  assert.equal(await page.evaluate(() => { const r = document.getElementById('screen').getBoundingClientRect(); return Math.abs(r.width - innerWidth) < 2 && Math.abs(r.height - innerHeight) < 2; }), true);
+  assert.match(adb('shell', 'dumpsys window | grep -E "type=statusBars.*visible="'), /visible=false/);
+  adb('shell', 'input', 'keyevent', 'BACK');
+  for (let i = 0; i < 20 && await page.evaluate(() => document.body.classList.contains('full')); i++) await wait(500);
+  assert.equal(await page.evaluate(() => document.body.classList.contains('full')), false);
+
   // Leaving with Back during a recording keeps the take.
   await page.click('#record');
   await page.waitForSelector('#live:not([hidden])');

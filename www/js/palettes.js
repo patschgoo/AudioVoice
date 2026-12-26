@@ -17,3 +17,23 @@ export const mix = (x, y, f) => {
 };
 export const alpha = (hex, f) => `rgba(${rgb(hex).join(',')},${f})`;
 export const isLight = hex => { const [r, g, b] = rgb(hex); return r * 0.3 + g * 0.59 + b * 0.11 > 110; };
+
+function hsl(hex) {
+  const [r, g, b] = rgb(hex).map(v => v / 255), max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min, l = (max + min) / 2;
+  const h = !d ? 0 : max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return { h: h * 60, s: d ? d / (1 - Math.abs(2 * l - 1)) : 0, l };
+}
+function hex(h, s, l) {
+  const part = n => { const k = (n + h / 30) % 12; return l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1)); };
+  return '#' + [0, 8, 4].map(n => Math.round(part(n) * 255).toString(16).padStart(2, '0')).join('');
+}
+
+/** Color of line k of n: clearly different hues, or shades of the theme. */
+export function lineColor(look, k, n) {
+  const f = n > 1 ? k / (n - 1) : 0;
+  if (!look.rainbow) return mix(look.a, look.b, f);
+  const a = hsl(look.a), bg = hsl(look.bg), vivid = bg.s > 0.5 && bg.l > 0.15 && bg.l < 0.85;
+  // On a colored background, such as a green screen, stay away from its own hue.
+  const h = vivid ? bg.h + 65 + 230 * f : (a.s < 0.25 ? 10 : a.h) + 280 * f;
+  return hex(h % 360, 0.85, isLight(look.bg) ? (vivid ? 0.82 : 0.42) : vivid ? 0.76 : 0.62);
+}

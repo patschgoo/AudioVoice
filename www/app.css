@@ -58,6 +58,8 @@ fieldset + fieldset { border-top: 1px solid var(--edge); }
 legend { float: left; width: 100%; padding: 0; margin-bottom: 10px; font-size: 18px; font-weight: 700; }
 legend + * { clear: both; }
 
+#styles h3 { margin: 0 0 6px; font-size: 15px; font-weight: 600; color: var(--soft); }
+#styles .styles + h3 { margin-top: 16px; }
 .styles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .styles button { padding: 0 0 6px; min-height: 0; display: grid; gap: 6px; overflow: hidden; font-size: 14px; }
 .styles canvas { width: 100%; aspect-ratio: 4/3; display: block; }
@@ -91,6 +93,11 @@ progress { width: 100%; height: 12px; accent-color: var(--blue); }
 .progress, .result { scroll-margin-bottom: 20px; }
 .result p { margin: 0; overflow-wrap: anywhere; }
 
+.full-button { position: absolute; right: 22px; bottom: 22px; width: 44px; padding: 0; display: grid; place-items: center; background: #101413b3; border-color: #ffffff40; color: #fff; }
+.full-button:hover { border-color: #fff; }
+.full-button[aria-pressed=true] { outline: 0; }
+.full-button svg { width: 22px; fill: none; stroke: currentColor; stroke-width: 2; }
+
 @media (max-width: 900px) {
   html, body { height: auto; }
   main { display: block; }
@@ -102,3 +109,19 @@ progress { width: 100%; height: 12px; accent-color: var(--blue); }
   #open { margin-left: auto; }
   .panel { border: 0; padding-inline: 16px; }
 }
+
+/* Full screen: the picture fills the display, and the controls float over it until they are not needed. */
+body.full { overflow: hidden; background: #000; }
+.full main { display: block; }
+.full .panel, .full header { display: none; }
+.full .stage { position: fixed; inset: 0; z-index: 2; padding: 0; background: #000; }
+.full .bezel { position: absolute; inset: 0; height: auto; padding: 0; border-radius: 0; box-shadow: none; }
+.full #screen { border-radius: 0; }
+.full .full-button { top: 16px; right: 16px; bottom: auto; }
+.full .live { top: 20px; left: 16px; }
+.full .transport { position: absolute; left: 16px; right: 16px; bottom: 16px; padding: 10px; border-radius: 14px; background: var(--housing); }
+.full .notice { position: absolute; left: 16px; right: 16px; top: 72px; }
+.full .transport, .full .full-button { transition: opacity .25s; }
+.full.idle { cursor: none; }
+.full.idle .transport:not(:focus-within), .full.idle .full-button:not(:focus-visible) { opacity: 0; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .full .transport, .full .full-button { transition: none; } }

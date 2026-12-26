@@ -2,7 +2,7 @@ import { sampleClip } from './clip.js';
 import { STYLES, draw } from './render.js';
 import { PALETTES } from './palettes.js';
 import { startRecording, decode } from './mic.js';
-import { isAndroidApp, keepAwake, createVideo, shareVideo } from './android.js';
+import { isAndroidApp, keepAwake, hideSystemBars, createVideo, shareVideo } from './android.js';
 import { QUALITIES, SHAPES, CODEC_NAMES, frameSize, estimateBytes, findCodecs, exportVideo } from './export.js';
 
 const $ = id => document.getElementById(id);
@@ -11,7 +11,7 @@ const MAX_RECORDING = 30 * 60; // seconds, about 330 MB of samples in memory
 // ---- Settings, remembered on this device ----
 
 const { a, b, bg } = PALETTES[0];
-const look = { style: 'scope', a, b, bg, gain: 1, window: 40, thickness: 1.2, glow: 1, grid: true };
+const look = { style: 'scope', a, b, bg, gain: 1, window: 40, thickness: 1.2, glow: 1, grid: true, lines: 1, arrange: 'overlap', rainbow: true };
 const video = { shape: '16:9', quality: 1080, fps: 30, format: 'mp4' };
 try {
   const saved = JSON.parse(localStorage.getItem('audiovoice') ?? '{}');
@@ -31,6 +31,7 @@ let playing = null;   // { context, node, startedAt, from }
 let exporting = null; // AbortController
 let result = null;    // { blob, name }
 let dirty = true;
+let full = false;
 
 /** A moment with sound in it, for still pictures. */
 function loudMoment({ peaks, duration }) {
@@ -48,7 +49,7 @@ const screen = $('screen'), screenCtx = screen.getContext('2d', { alpha: false }
 
 function fitScreen() {
   const box = $('bezel'), style = getComputedStyle(box), pad = parseFloat(style.paddingLeft) * 2;
-  const { width, height } = frameSize(video), scale = Math.min((box.clientWidth - pad) / width, (box.clientHeight - pad) / height);
+  const { width, height } = full ? { width: box.clientWidth, height: box.clientHeight } : frameSize(video), scale = Math.min((box.clientWidth - pad) / width, (box.clientHeight - pad) / height);
   const w = Math.max(40, width * scale), h = Math.max(40, height * scale), dpr = Math.min(devicePixelRatio || 1, 2, 1920 / Math.max(w, h));
   screen.style.width = `${w}px`; screen.style.height = `${h}px`;
   screen.width = Math.round(w * dpr); screen.height = Math.round(h * dpr);
@@ -107,6 +108,7 @@ function refresh() {
   $('play').setAttribute('aria-label', playing ? 'Pause' : 'Play');
   $('source').textContent = recording ? 'Listening to your microphone' : isSample ? 'Sample sound. Press Record and talk, or open a file.' : clip.name;
   for (const el of document.querySelectorAll('.panel button, .panel input, .panel select')) if (el.id !== 'cancel') el.disabled = busy;
+  if (!busy) showLook();
   $('progress').hidden = !busy;
   $('result').hidden = !result || busy;
   updateEstimate();
@@ -198,18 +200,27 @@ addEventListener('keydown', e => {
 
 // ---- Look ----
 
+const groups = {};
 const thumbs = STYLES.map(style => {
+  if (!groups[style.group]) {
+    const heading = document.createElement('h3');
+    heading.textContent = style.group;
+    groups[style.group] = Object.assign(document.createElement('div'), { className: 'styles' });
+    $('styles').append(heading, groups[style.group]);
+  }
   const button = document.createElement('button'), canvas = document.createElement('canvas');
   canvas.width = 176; canvas.height = 132;
   button.append(canvas, style.name);
   button.onclick = () => { look.style = style.id; changed(); };
-  $('styles').append(button);
+  groups[style.group].append(button);
   return { style, button, canvas };
 });
-function drawThumbnails() {
-  if (recording) return;
-  const t = loudMoment(clip);
-  for (const { style, canvas } of thumbs) {
+let thumbRun = 0;
+async function drawThumbnails() {
+  const run = ++thumbRun, t = loudMoment(clip);
+  for (const [i, { style, canvas }] of thumbs.entries()) {
+    if (i % 4 === 0) await new Promise(requestAnimationFrame); // a few per frame, so playback stays smooth
+    if (run !== thumbRun || recording) return;
     draw(canvas.getContext('2d'), canvas.width, canvas.height, clip, t, { ...look, style: style.id, grid: false, thickness: look.thickness * 2, window: style.id === 'bars' ? look.window / 2 : look.window });
   }
 }
@@ -221,7 +232,7 @@ for (const p of PALETTES) {
   $('palettes').append(button);
 }
 let thumbTimer;
-function changed() {
+function showLook() {
   for (const { style, button } of thumbs) button.setAttribute('aria-pressed', style.id === look.style);
   for (const button of $('palettes').children) {
     const p = PALETTES.find(x => x.id === button.dataset.id);
@@ -229,38 +240,49 @@ function changed() {
   }
   $('colorA').value = look.a; $('colorB').value = look.b; $('colorBg').value = look.bg;
   for (const key of ['gain', 'window', 'thickness', 'glow']) $(key).value = look[key];
-  $('grid').checked = look.grid;
+  $('grid').checked = look.grid; $('rainbow').checked = look.rainbow;
+  const splits = !!STYLES.find(style => style.id === look.style)?.lines;
+  for (const el of document.querySelectorAll('#lines button')) el.disabled = !splits;
+  for (const el of document.querySelectorAll('#arrange button, #rainbow')) el.disabled = !splits || look.lines === 1;
+  $('linesNote').textContent = !splits ? 'This style shows the whole sound at once. The styles under Lines, and Ring, Orbit, Flower and Spiral, can be split.'
+    : look.lines === 1 ? 'Shows bass, middle and treble as lines of their own, for music or several voices.'
+    : 'From bass to treble. Quiet ranges are drawn larger so you can read them.';
+}
+function changed() {
+  showLook();
   clearTimeout(thumbTimer); thumbTimer = setTimeout(drawThumbnails, 120);
   if (result) { result = null; $('result').hidden = true; }
   remember(); dirty = true;
 }
 for (const [id, key] of [['colorA', 'a'], ['colorB', 'b'], ['colorBg', 'bg']]) $(id).oninput = e => { look[key] = e.target.value; changed(); };
 for (const key of ['gain', 'window', 'thickness', 'glow']) $(key).oninput = e => { look[key] = +e.target.value; changed(); };
-$('grid').onchange = e => { look.grid = e.target.checked; changed(); };
+for (const key of ['grid', 'rainbow']) $(key).onchange = e => { look[key] = e.target.checked; changed(); };
 
 // ---- Video ----
 
-function choices(id, options) {
+function choices(id, options, target = video, after = () => { result = null; $('result').hidden = true; remember(); fitScreen(); updateEstimate(); }) {
   const box = $(id), buttons = options.map(([value, label]) => {
     const button = document.createElement('button');
     button.textContent = label; button.setAttribute('role', 'radio');
-    button.onclick = () => { video[id] = value; mark(); result = null; $('result').hidden = true; remember(); fitScreen(); updateEstimate(); };
+    button.onclick = () => { target[id] = value; mark(); after(); };
     box.append(button);
     return [value, button];
   });
   const mark = () => buttons.forEach(([value, button]) => {
-    button.setAttribute('aria-checked', value === video[id]); button.tabIndex = value === video[id] ? 0 : -1;
+    button.setAttribute('aria-checked', value === target[id]); button.tabIndex = value === target[id] ? 0 : -1;
   });
   box.onkeydown = e => {
     const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
     if (!step) return;
     e.preventDefault();
-    const [, next] = buttons[(buttons.findIndex(([v]) => v === video[id]) + step + buttons.length) % buttons.length];
+    const [, next] = buttons[(buttons.findIndex(([v]) => v === target[id]) + step + buttons.length) % buttons.length];
     next.click(); next.focus();
   };
-  if (!options.some(([value]) => value === video[id])) video[id] = options[0][0];
+  if (!options.some(([value]) => value === target[id])) target[id] = options[0][0];
   mark();
 }
+choices('lines', [[1, 'Off'], [3, '3 lines'], [5, '5 lines'], [8, '8 lines']], look, () => changed());
+choices('arrange', [['overlap', 'Overlapping'], ['separate', 'Separate']], look, () => changed());
 choices('shape', SHAPES.map(s => [s.id, `${s.name} ${s.id}`]));
 choices('quality', QUALITIES.map(q => [q.id, q.name]));
 choices('fps', [[30, '30 fps'], [60, '60 fps']]);
@@ -297,7 +319,7 @@ async function pickFile(name) {
 
 $('export').onclick = async () => {
   const name = `${clip.name.replace(/[\\/:*?"<>|]/g, '-')} ${video.quality}p.${video.format}`;
-  stopPlaying(); notice(); result = null;
+  setFull(false); stopPlaying(); notice(); result = null;
   exporting = new AbortController();
   $('bar').value = 0; $('percent').textContent = '0%';
   let file = null;
@@ -347,5 +369,34 @@ $('save').onclick = async () => {
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 60000);
 };
+
+// ---- Full screen ----
+
+let idleTimer;
+function wake() {
+  document.body.classList.remove('idle');
+  clearTimeout(idleTimer);
+  if (full) idleTimer = setTimeout(() => document.body.classList.add('idle'), 2500);
+}
+function setFull(on) {
+  if (on === full) return;
+  full = on;
+  document.body.classList.toggle('full', on);
+  $('full').setAttribute('aria-pressed', on); $('full').setAttribute('aria-label', on ? 'Leave full screen' : 'Full screen');
+  $('fullIcon').setAttribute('d', on ? 'M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5' : 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5');
+  hideSystemBars(on);
+  // Where the browser refuses, the picture still fills the window.
+  if (!isAndroidApp && on) document.documentElement.requestFullscreen?.().catch(() => {});
+  if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  wake(); fitScreen();
+}
+$('full').onclick = () => setFull(!full);
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) setFull(false); });
+addEventListener('leavefullscreen', () => setFull(false));
+for (const type of ['pointermove', 'pointerdown', 'keydown']) addEventListener(type, wake);
+addEventListener('keydown', e => {
+  if (e.key === 'Escape') setFull(false);
+  if (e.key.toLowerCase() === 'f' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.target.closest('input, select')) setFull(!full);
+});
 
 changed(); refresh(); tick();

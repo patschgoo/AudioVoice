@@ -3,7 +3,10 @@
 Talk, or open a recording, and get an oscilloscope video of it with the sound included.
 
 - **Live or from a file.** Record from a microphone, or open MP3, WAV, M4A, OGG, FLAC and most videos.
-- **8 styles.** Scope, Silk, Voice bars, Ring, Orbit (XY), Ridges, Equalizer, Heat map.
+- **26 styles.** Lines, round shapes, bars and meters, and scenes.
+- **Split by pitch.** 12 of the styles can draw 3, 5 or 8 frequency ranges as lines of their own, over each other
+  or apart. This separates bass from treble, not one person from another.
+- **Full screen.** Fills the whole display, live or during playback. Press F or the button on the picture.
 - **Colors.** 9 palettes including a green screen, plus your own trace, accent and background.
 - **Video.** 720p, 1080p, 2K and 4K; wide, tall or square; 30 or 60 fps; MP4 or WebM.
 
@@ -26,7 +29,7 @@ release needs a private one.
 ## How it works
 
 `www/` is the whole app in plain JavaScript, with no build step. `desktop/` is a thin Electron shell around it and
-`android/` a Capacitor one, whose `VideoFilePlugin.java` writes videos to Movies/AudioVoice.
+`android/` a Capacitor one, whose `PhonePlugin.java` writes videos to Movies/AudioVoice.
 
 - `clip.js` holds uncompressed samples, from a file or a recording that is still growing.
 - `render.js` paints the picture for a moment `t`. It depends only on the clip, the time and the settings,

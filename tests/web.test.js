@@ -109,7 +109,39 @@ const { OUT, assert, run, writeWav, probe, near, choose, exportTo } = require('.
 
   };
 
-  await Promise.all([live(), file(), sizes(), disk()]);
+  const looks = async () => {
+    const page = await open();
+    // Every style draws something of its own, and splitting changes the picture where it is offered.
+    const names = await page.locator('#styles button').allTextContents(), seen = new Set();
+    assert.equal(names.length, 26);
+    const picture = () => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(document.getElementById('screen').toDataURL('image/jpeg', 0.5))))));
+    for (const name of names) {
+      await page.getByRole('button', { name, exact: true }).click();
+      const whole = await picture();
+      seen.add(whole);
+      if (await page.getByRole('radio', { name: '5 lines' }).isEnabled()) {
+        await choose(page, ['5 lines', 'Overlapping']);
+        const over = await picture();
+        await choose(page, ['Separate']);
+        assert.ok(over !== whole && await picture() !== over, `${name} splits`);
+        await choose(page, ['Off']);
+      }
+    }
+    assert.equal(seen.size, 26);
+
+    // Full screen fills the window, hides its controls when idle, and Escape leaves it.
+    await page.click('#full');
+    await page.waitForFunction(() => { const r = document.getElementById('screen').getBoundingClientRect(); return Math.abs(r.width - innerWidth) < 2 && Math.abs(r.height - innerHeight) < 2; });
+    await page.waitForSelector('body.idle', { timeout: 5000 });
+    await page.mouse.move(300, 300);
+    await page.waitForSelector('body:not(.idle)');
+    await page.screenshot({ path: `${OUT}/full.png` });
+    await page.click('#full');
+    await page.waitForSelector('body:not(.full)');
+    await page.screenshot({ path: `${OUT}/looks.png` });
+  };
+
+  await Promise.all([live(), file(), sizes(), disk(), looks()]);
   assert.deepEqual(errors, []);
   await browser.close(); server.close();
   console.log('web: all passed');

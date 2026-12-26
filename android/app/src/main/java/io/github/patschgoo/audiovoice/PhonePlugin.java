@@ -9,7 +9,11 @@ import android.os.Environment;
 import android.os.ParcelFileDescriptor;
 import android.provider.MediaStore;
 import android.util.Base64;
+import android.view.Window;
 import android.view.WindowManager;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -20,12 +24,16 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 
-/** Writes one video at a time into Movies/AudioVoice, piece by piece, so its size is not limited by memory. */
-@CapacitorPlugin(name = "VideoFile")
-public class VideoFilePlugin extends Plugin {
+/**
+ * What the page cannot do by itself: keep the screen on, hide the system bars, share, and write one video at a
+ * time into Movies/AudioVoice, piece by piece, so its size is not limited by memory.
+ */
+@CapacitorPlugin(name = "Phone")
+public class PhonePlugin extends Plugin {
 
     private static final String FOLDER = Environment.DIRECTORY_MOVIES + "/AudioVoice";
 
+    private volatile boolean fullScreen;
     private Uri uri;
     private ParcelFileDescriptor descriptor;
     private FileChannel channel;
@@ -113,6 +121,26 @@ public class VideoFilePlugin extends Plugin {
             else getActivity().getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             call.resolve();
         });
+    }
+
+    @PluginMethod
+    public void fullScreen(PluginCall call) {
+        fullScreen = Boolean.TRUE.equals(call.getBoolean("on", false));
+        getActivity().runOnUiThread(() -> {
+            Window window = getActivity().getWindow();
+            WindowInsetsControllerCompat bars = WindowCompat.getInsetsController(window, window.getDecorView());
+            bars.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            if (fullScreen) bars.hide(WindowInsetsCompat.Type.systemBars());
+            else bars.show(WindowInsetsCompat.Type.systemBars());
+            call.resolve();
+        });
+    }
+
+    /** Back first leaves full screen. Returns false when there is nothing to leave. */
+    boolean leaveFullScreen() {
+        if (!fullScreen) return false;
+        getBridge().triggerWindowJSEvent("leavefullscreen");
+        return true;
     }
 
     /** Android silences the microphone in the background, so the page ends a running recording here. */
