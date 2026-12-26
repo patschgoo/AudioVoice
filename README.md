@@ -14,14 +14,19 @@ npm install
 npm start        # desktop app
 npm run web      # the same app in a browser at http://localhost:8080
 npm run dist     # Windows installer and portable .exe in dist/ (run on Windows)
+npm run android  # Android test build (needs the Android SDK and Java 21)
 ```
 
-Every push also builds and tests the Windows app; the files are under Actions, "Windows app", Artifacts.
-The app is not code-signed yet, so Windows SmartScreen warns on first start.
+Every push builds and tests both apps. Builds from `main` land in the
+[preview release](https://github.com/patschgoo/AudioVoice/releases/tag/preview): `AudioVoice.apk` for Android 10
+and newer, and `AudioVoice-Setup.exe` and `AudioVoice-Portable.exe` for Windows. They are test builds, so both systems
+warn that they do not know the app. The Android one is signed with the public key in this repository; a store
+release needs a private one.
 
 ## How it works
 
-`www/` is the whole app in plain JavaScript, with no build step. `desktop/` is a thin Electron shell around it.
+`www/` is the whole app in plain JavaScript, with no build step. `desktop/` is a thin Electron shell around it and
+`android/` a Capacitor one, whose `VideoFilePlugin.java` writes videos to Movies/AudioVoice.
 
 - `clip.js` holds uncompressed samples, from a file or a recording that is still growing.
 - `render.js` paints the picture for a moment `t`. It depends only on the clip, the time and the settings,
@@ -34,7 +39,7 @@ To add a style, write a function in `render.js` and add it to `STYLES`.
 
 ## Tests
 
-`npm test` drives the browser app (set `CHROMIUM_PATH`, or have Chrome installed) and `npm run test:desktop`
-the desktop app. Both use a fake microphone and check the finished videos with `ffprobe` and `ffmpeg`.
+`npm test` drives the browser app (set `CHROMIUM_PATH`, or have Chrome installed) `npm run test:desktop`
+the desktop app, and `npm run test:android` the app on a connected phone or emulator. They check the finished videos with `ffprobe` and `ffmpeg`.
 
 Uses [Mediabunny](https://mediabunny.dev) (MPL-2.0) for video files and the Barlow typeface (OFL); licenses are beside the files.

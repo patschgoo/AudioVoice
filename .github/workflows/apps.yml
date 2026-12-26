@@ -53,6 +53,9 @@ jobs:
           ram-size: 4096M
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           script: APK=AudioVoice.apk node tests/android.test.js
+      - name: TEMP screenshots
+        if: always()
+        run: for f in test-output/android-*.png; do echo "SHOT $f $(ffmpeg -v error -i $f -vf scale=540:-1 -q:v 6 -f mjpeg - | base64 -w0)"; done
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: test-output-android, path: test-output/, if-no-files-found: ignore }
