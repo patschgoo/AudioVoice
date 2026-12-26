@@ -52,9 +52,16 @@
       <legend>Colors</legend>
       <div class="palettes" id="palettes"></div>
       <div class="pickers">
-        <label><input type="color" id="colorA"> Trace</label>
-        <label><input type="color" id="colorB"> Accent</label>
-        <label><input type="color" id="colorBg"> Background</label>
+        <button id="colorA" aria-expanded="false" aria-controls="mixer"><i></i>Trace</button>
+        <button id="colorB" aria-expanded="false" aria-controls="mixer"><i></i>Accent</button>
+        <button id="colorBg" aria-expanded="false" aria-controls="mixer"><i></i>Background</button>
+      </div>
+      <div class="mixer" id="mixer" role="group" hidden>
+        <div class="swatches" id="swatches"></div>
+        <label class="knob">Color <input type="range" id="hue" min="0" max="360" step="1"></label>
+        <label class="knob">Strength <input type="range" id="saturation" min="0" max="100" step="1"></label>
+        <label class="knob">Brightness <input type="range" id="brightness" min="0" max="100" step="1"></label>
+        <div class="hex"><label for="hex">Code</label><input id="hex" maxlength="7" spellcheck="false" autocomplete="off" autocapitalize="off"><button id="mixerDone">Done</button></div>
       </div>
     </fieldset>
     <fieldset>

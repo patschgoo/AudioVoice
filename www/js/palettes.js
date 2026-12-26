@@ -28,6 +28,16 @@ function hex(h, s, l) {
   return '#' + [0, 8, 4].map(n => Math.round(part(n) * 255).toString(16).padStart(2, '0')).join('');
 }
 
+/** Hue in degrees, saturation and value from 0 to 100, as the sliders of the color mixer use them. */
+export function toHsv(color) {
+  const [r, g, b] = rgb(color), max = Math.max(r, g, b), d = max - Math.min(r, g, b);
+  return { h: Math.round(hsl(color).h), s: max ? d / max * 100 : 0, v: max / 2.55 };
+}
+export function fromHsv({ h, s, v }) {
+  const part = n => { const k = (n + h / 60) % 6; return v / 100 * (1 - s / 100 * Math.max(0, Math.min(k, 4 - k, 1))); };
+  return '#' + [5, 3, 1].map(n => Math.round(part(n) * 255).toString(16).padStart(2, '0')).join('');
+}
+
 /** Color of line k of n: clearly different hues, or shades of the theme. */
 export function lineColor(look, k, n) {
   const f = n > 1 ? k / (n - 1) : 0;

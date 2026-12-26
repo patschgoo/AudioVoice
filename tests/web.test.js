@@ -1,6 +1,6 @@
 const { chromium } = require('playwright-core');
 const { serve } = require('./serve.js');
-const { OUT, assert, run, writeWav, probe, near, choose, exportTo } = require('./flow.js');
+const { OUT, assert, run, writeWav, probe, near, choose, exportTo, layoutProblems } = require('./flow.js');
 
 (async () => {
   const mic = writeWav('mic.wav', { rate: 48000, channels: 1, from: 0 }), sync = writeWav('sync.wav');
@@ -238,7 +238,53 @@ const { OUT, assert, run, writeWav, probe, near, choose, exportTo } = require('.
     }
   };
 
-  await Promise.all([live(), file(), sizes(), disk(), watching(), looks(), clear()]);
+  const colors = async () => {
+    const page = await open(), color = () => page.evaluate(() => JSON.parse(localStorage.getItem('audiovoice')).look.a);
+    // The app's own color mixer: a swatch, the sliders, a typed code, and black without losing the hue.
+    await page.click('#colorA');
+    await page.click('#swatches [aria-label=Blue]');
+    assert.equal(await color(), '#3d6bff');
+    await page.fill('#brightness', '0');
+    assert.equal(await color(), '#000000');
+    await page.fill('#brightness', '100');
+    assert.match(await color(), /^#3d6[a-c]ff$/); // whole degrees of hue
+    await page.fill('#hue', '0');
+    assert.equal(await color(), '#ff3d3d');
+    await page.fill('#hex', '12ab');
+    assert.equal(await color(), '#ff3d3d');
+    await page.fill('#hex', '12AB34');
+    assert.equal(await color(), '#12ab34');
+    await page.click('#mixerDone');
+    assert.equal(await page.isVisible('#mixer'), false);
+    // Every color survives the way through the sliders.
+    assert.equal(await page.evaluate(async () => {
+      const { fromHsv, toHsv } = await import('/js/palettes.js');
+      let off = 0;
+      for (let i = 0; i < 0x1000000; i += 4099) { const c = `#${i.toString(16).padStart(6, '0')}`, d = fromHsv(toHsv(c)); for (const k of [1, 3, 5]) off = Math.max(off, Math.abs(parseInt(c.substr(k, 2), 16) - parseInt(d.substr(k, 2), 16))); }
+      return off;
+    }) <= 3, true);
+  };
+
+  // Phones upright and sideways, small and with large system text, a tablet, and the smallest desktop window.
+  const layouts = () => Promise.all([[320, 600], [360, 740, 1.3], [412, 915], [740, 360], [915, 412, 1.3], [820, 1180], [420, 600], [1280, 720]].map(async ([width, height, text = 1]) => {
+    const page = await open(), size = `${width} x ${height}, text ${text}`;
+    await page.setViewportSize({ width, height });
+    if (text !== 1) await page.evaluate(text => {
+      const sizes = [...document.querySelectorAll('body, body *')].map(e => [e, parseFloat(getComputedStyle(e).fontSize)]);
+      for (const [e, px] of sizes) e.style.fontSize = `${px * text}px`;
+    }, text);
+    const check = async what => assert.deepEqual(await layoutProblems(page), [], `${size}: ${what}`);
+    await check('start');
+    await page.click('#colorBg'); await check('color mixer');
+    await page.click('#mixerDone');
+    await page.check('#clear'); await choose(page, ['Round']); await check('no background');
+    await page.click('#watch'); await page.waitForSelector('#live:not([hidden])'); await check('live');
+    await page.click('#full'); await page.waitForSelector('body.full', { state: 'attached' }); await check('full screen');
+    await page.context().close();
+  }));
+
+  await Promise.all([live(), file(), sizes(), disk(), watching(), looks(), clear(), colors()]);
+  await layouts();
   assert.deepEqual(errors, []);
   await browser.close(); server.close();
   console.log('web: all passed');

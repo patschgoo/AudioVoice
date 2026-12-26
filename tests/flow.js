@@ -54,4 +54,23 @@ async function exportTo(page, name) {
   return file;
 }
 
-module.exports = { OUT, assert, run, writeWav, probe, near, choose, exportTo };
+/** Text that is cut off, controls outside the page or too small to hit, and system dialogs the app cannot lay out. */
+const layoutProblems = page => page.evaluate(() => {
+  const found = [], root = document.documentElement;
+  if (root.scrollWidth > innerWidth) found.push(`page is ${root.scrollWidth} wide in ${innerWidth}`);
+  if (document.querySelector('input[type=color]')) found.push('uses the color dialog of the system');
+  if (innerWidth < 1000 && !document.body.classList.contains('full')) {
+    const stage = document.querySelector('.stage'), box = stage.getBoundingClientRect();
+    if (getComputedStyle(stage).position === 'sticky' && innerHeight - box.height < 150) found.push(`only ${Math.round(innerHeight - box.height)} px left for the controls`);
+  }
+  for (const e of document.querySelectorAll('button, p, h1, h3, legend, label, output')) {
+    if (!e.offsetParent) continue;
+    const box = e.getBoundingClientRect(), name = e.id || e.getAttribute('aria-label') || e.textContent.trim().slice(0, 30);
+    if (e.clientWidth && (e.scrollWidth > e.clientWidth + 1 || (e.id === 'source' && e.scrollHeight > e.clientHeight + 2))) found.push(`cut off: ${name}`);
+    if (box.left < -1 || box.right > innerWidth + 1) found.push(`outside: ${name}`);
+    if (e.tagName === 'BUTTON' && (box.width < 40 || box.height < 40)) found.push(`too small: ${name}, ${Math.round(box.width)} x ${Math.round(box.height)}`);
+  }
+  return found;
+});
+
+module.exports = { layoutProblems, OUT, assert, run, writeWav, probe, near, choose, exportTo };

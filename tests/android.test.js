@@ -2,7 +2,7 @@
 const { _android } = require('playwright-core');
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
-const { OUT, assert, writeWav, probe, choose } = require('./flow.js');
+const { OUT, assert, writeWav, probe, choose, layoutProblems } = require('./flow.js');
 
 const PKG = 'io.github.patschgoo.audiovoice.test', FOLDER = '/sdcard/Movies/AudioVoice';
 const APK = process.env.APK || 'android/app/build/outputs/apk/debug/app-debug.apk';
@@ -36,6 +36,9 @@ setTimeout(() => { console.error('Gave up after 15 minutes'); process.exit(1); }
   adb('shell', 'rm', '-rf', FOLDER);
   // Android explains full screen once with a dialog of its own, which would take the Back key.
   adb('shell', 'settings', 'put', 'secure', 'immersive_mode_confirmations', 'confirmed');
+  // Large system text and a phone set to German, as a phone in use may well be.
+  adb('shell', 'settings', 'put', 'system', 'font_scale', '1.3');
+  adb('shell', 'cmd', 'locale', 'set-app-locales', PKG, '--locales', 'de-DE');
   const [device] = await _android.devices();
   adb('shell', 'am', 'start', '-W', '-n', `${PKG}/io.github.patschgoo.audiovoice.MainActivity`);
   const page = await (await device.webView({ pkg: PKG })).page(), errors = [];
@@ -124,6 +127,22 @@ setTimeout(() => { console.error('Gave up after 15 minutes'); process.exit(1); }
   await page.evaluate(() => document.getElementById('watch').click());
   await page.waitForSelector('#live', { state: 'hidden' });
   assert.equal(await page.textContent('#source'), 'tone');
+
+  // Nothing is cut off, upright or sideways.
+  console.log(await page.evaluate(() => `${innerWidth} x ${innerHeight}, ${navigator.language}, body text ${getComputedStyle(document.getElementById('source')).fontSize}`));
+  await page.evaluate(() => document.getElementById('colorA').click());
+  assert.deepEqual(await layoutProblems(page), []);
+  shot('android-upright');
+  adb('shell', 'settings', 'put', 'system', 'accelerometer_rotation', '0');
+  adb('shell', 'settings', 'put', 'system', 'user_rotation', '1');
+  await page.waitForFunction(() => innerWidth > innerHeight);
+  await wait(1500);
+  console.log(await page.evaluate(() => `${innerWidth} x ${innerHeight}`));
+  assert.deepEqual(await layoutProblems(page), []);
+  shot('android-sideways');
+  adb('shell', 'settings', 'put', 'system', 'user_rotation', '0');
+  await page.waitForFunction(() => innerWidth < innerHeight);
+  await page.evaluate(() => document.getElementById('mixerDone').click());
 
   // Full screen hides the system bars, and Back leaves it but not the app.
   await page.evaluate(() => document.getElementById('full').click());

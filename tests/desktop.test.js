@@ -14,6 +14,9 @@ const { OUT, assert, writeWav, probe, choose, exportTo } = require('./flow.js');
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => m.type() === 'error' && errors.push(m.text()));
   await page.waitForSelector('#styles button');
+  await page.evaluate(() => localStorage.clear()); // the settings of an earlier run
+  await page.reload();
+  await page.waitForSelector('#styles button');
 
   await page.click('#record');
   await page.waitForSelector('#live:not([hidden])');

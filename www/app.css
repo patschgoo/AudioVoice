@@ -72,20 +72,30 @@ legend + * { clear: both; }
 .styles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .styles button { padding: 0 0 6px; min-height: 0; display: grid; gap: 6px; overflow: hidden; font-size: 14px; }
 .styles canvas { width: 100%; aspect-ratio: 4/3; display: block; }
-.palettes { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 6px; }
+.palettes { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
 .palettes button { padding: 0; min-height: 44px; overflow: hidden; display: grid; place-items: center; }
 .palettes svg { width: 100%; height: 44px; display: block; }
 [aria-pressed=true], .seg [aria-checked=true] { outline: 3px solid var(--blue); outline-offset: 0; border-color: transparent; }
-.pickers { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 12px; }
-.pickers label { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
-input[type=color] { width: 34px; height: 34px; padding: 0; border: 1px solid var(--edge); border-radius: 8px; background: none; cursor: pointer; }
-input[type=color]::-webkit-color-swatch-wrapper { padding: 3px; }
-input[type=color]::-webkit-color-swatch { border: 0; border-radius: 5px; }
+.pickers { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.pickers button { display: flex; align-items: center; justify-content: center; gap: 6px; flex: 1 1 auto; padding: 0 6px; }
+.pickers i { width: 20px; height: 20px; border-radius: 6px; border: 1px solid var(--edge); background: var(--color); }
+.pickers [aria-expanded=true] { outline: 3px solid var(--blue); outline-offset: 0; border-color: transparent; }
+.mixer { margin-top: 12px; }
+.swatches { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin-bottom: 8px; }
+.swatches button { padding: 0; background: var(--color); }
+.panel .mixer input[type=range] { appearance: none; height: 44px; background: none; }
+.mixer input::-webkit-slider-runnable-track { height: 16px; border-radius: 8px; border: 1px solid var(--edge); background: linear-gradient(to right, var(--track)); }
+.mixer input::-webkit-slider-thumb { appearance: none; width: 28px; height: 28px; margin-top: -7px; border-radius: 50%; border: 3px solid #fff; background: none; box-shadow: 0 0 0 2px #17201e, inset 0 0 0 1px #17201e; }
+.hex { display: grid; grid-template-columns: 104px minmax(0, 1fr) auto; align-items: center; margin-top: 6px; gap: 0; }
+.hex input { width: 100%; min-height: 44px; padding: 0 12px; border: 1px solid var(--edge); border-radius: 8px; background: var(--key); color: var(--ink); font: inherit; }
+.hex button { margin-left: 8px; }
 
 .knob { display: grid; grid-template-columns: 104px minmax(0, 1fr); align-items: center; min-height: 40px; }
 .panel input[type=range], .check input { accent-color: var(--blue); }
 .panel input[type=range] { width: 100%; height: 32px; margin: 0; cursor: pointer; }
 .check { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; }
+
+.check:has(:disabled) { opacity: .45; cursor: default; }
 .check input { width: 20px; height: 20px; margin: 0; }
 .mic { display: grid; gap: 6px; }
 
@@ -108,17 +118,38 @@ progress { width: 100%; height: 12px; accent-color: var(--blue); }
 .full-button[aria-pressed=true] { outline: 0; }
 .full-button svg { width: 22px; fill: none; stroke: currentColor; stroke-width: 2; }
 
-@media (max-width: 900px) {
+/* Narrow: the buttons take a row of their own above the timeline, and the status may use two lines. */
+@media (max-width: 900px), (max-width: 1000px) and (max-height: 500px) {
+  .stage { padding: 10px 16px 12px; gap: 10px; }
+  header { gap: 12px; align-items: center; }
+  header p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; font-size: 15px; line-height: 1.2; overflow-wrap: anywhere; }
+  .transport { flex-wrap: wrap; gap: 0 8px; }
+  .transport::before { content: ''; flex-basis: 100%; order: 1; height: 8px; }
+  .transport button { padding: 0 12px; min-width: 0; }
+  .scrub { order: 2; height: 44px; }
+  #time { order: 3; font-size: 15px; }
+  #open { margin-left: auto; }
+}
+/* Upright, the controls scroll below a picture that stays in view. */
+@media (max-width: 640px), (max-width: 900px) and (min-height: 501px) {
   html, body { height: auto; }
   main { display: block; }
-  .stage { position: sticky; top: 0; z-index: 1; background: var(--housing); padding: 10px 16px 12px; gap: 10px; box-shadow: 0 1px 0 var(--edge); }
+  .stage { position: sticky; top: 0; z-index: 1; background: var(--housing); box-shadow: 0 1px 0 var(--edge); }
   .bezel { flex: none; height: min(44vh, 62vw); padding: 8px; border-radius: 14px; }
-  .transport { flex-wrap: wrap; gap: 8px; }
-  .watch, .record { padding: 0 12px; min-width: 0; }
-  .scrub { order: 1; flex: 1 1 60%; height: 44px; }
-  #time { order: 2; font-size: 15px; }
-  #open { margin-left: auto; }
   .panel { border: 0; padding-inline: 16px; }
+}
+/* With the keyboard open there is no room to keep the picture in view. */
+@media (max-width: 640px) and (max-height: 500px) { .stage { position: static; } }
+/* A phone on its side is too low for that, so the controls stay beside the picture. */
+@media (min-width: 641px) and (max-width: 1000px) and (max-height: 500px) {
+  main { grid-template-columns: minmax(0, 1fr) min(372px, 44%); }
+  .bezel { padding: 6px; border-radius: 12px; }
+  .panel { padding-inline: 16px; }
+}
+@media (max-width: 400px) {
+  .transport { column-gap: 6px; }
+  .transport button { padding: 0 9px; }
+  .watch, .record { gap: 7px; }
 }
 
 /* Full screen: the picture fills the display, and the controls float over it until they are not needed. */

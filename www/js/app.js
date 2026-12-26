@@ -1,5 +1,6 @@
 import { sampleClip } from './clip.js';
 import { STYLES, draw } from './render.js';
+import { colorMixer } from './mixer.js';
 import { PALETTES, isLight } from './palettes.js';
 import { listen, decode } from './mic.js';
 import { isAndroidApp, keepAwake, hideSystemBars, createVideo, shareVideo } from './android.js';
@@ -118,7 +119,7 @@ function refresh() {
   $('open').disabled = $('play').disabled = $('seek').disabled = busy || !!listening || starting;
   $('playIcon').setAttribute('d', playing ? 'M6 4h4v16H6zM14 4h4v16h-4z' : 'M7 4l13 8-13 8z');
   $('play').setAttribute('aria-label', playing ? 'Pause' : 'Play');
-  $('source').textContent = live ? 'Live from your microphone. Nothing is saved.' : recording ? 'Recording your microphone' : isSample ? 'Sample sound. Press Live or Record and talk, or open a file.' : clip.name;
+  $('source').textContent = live ? 'Live microphone. Nothing is saved.' : recording ? 'Recording your microphone' : isSample ? 'Sample sound. Press Live or Record.' : clip.name;
   for (const el of document.querySelectorAll('.panel button, .panel input, .panel select')) if (el.id !== 'cancel') el.disabled = busy;
   if (!busy) showLook();
   $('progress').hidden = !busy;
@@ -266,13 +267,14 @@ for (const p of PALETTES) {
   $('palettes').append(button);
 }
 let thumbTimer;
+const showColors = colorMixer({ colorA: 'a', colorB: 'b', colorBg: 'bg' }, key => look[key], (key, color) => { look[key] = color; changed(); });
 function showLook() {
   for (const { style, button } of thumbs) button.setAttribute('aria-pressed', style.id === look.style);
   for (const button of $('palettes').children) {
     const p = PALETTES.find(x => x.id === button.dataset.id);
     button.setAttribute('aria-pressed', p.a === look.a && p.b === look.b && p.bg === look.bg);
   }
-  $('colorA').value = look.a; $('colorB').value = look.b; $('colorBg').value = look.bg;
+  showColors();
   for (const key of ['gain', 'window', 'thickness', 'glow']) $(key).value = look[key];
   $('clear').checked = look.clear; $('fadeSize').value = look.fadeSize;
   $('fadeRow').hidden = look.fade === 'off';
@@ -296,7 +298,6 @@ function changed() {
   if (result) { result = null; $('result').hidden = true; }
   remember(); updateEstimate(); dirty = true;
 }
-for (const [id, key] of [['colorA', 'a'], ['colorB', 'b'], ['colorBg', 'bg']]) $(id).oninput = e => { look[key] = e.target.value; changed(); };
 for (const key of ['gain', 'window', 'thickness', 'glow', 'fadeSize']) $(key).oninput = e => { look[key] = +e.target.value; changed(); };
 for (const key of ['grid', 'rainbow', 'clear']) $(key).onchange = e => { look[key] = e.target.checked; changed(); };
 
