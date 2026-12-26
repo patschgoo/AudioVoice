@@ -116,7 +116,7 @@ export async function exportVideo({ clip, look, video, writable, signal, onProgr
       while (nextSlice * 0.5 <= t) { const part = slice(nextSlice++); if (part) await sound.add(part); }
       draw(ctx, width, height, clip, t, look);
       await picture.add(t, 1 / video.fps);
-      if (performance.now() - paused > 40) { onProgress((i + 1) / frames, canvas); await breathe(); paused = performance.now(); }
+      if (performance.now() - paused > 100) { onProgress((i + 1) / frames, canvas); await breathe(); paused = performance.now(); }
     }
     for (let part; (part = slice(nextSlice++));) await sound.add(part);
     signal?.throwIfAborted();

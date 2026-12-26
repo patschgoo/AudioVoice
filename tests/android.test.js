@@ -28,7 +28,7 @@ async function tap(pattern) {
 }
 
 // A stuck emulator must not hold the build for its full time limit.
-setTimeout(() => { console.error('Gave up after 9 minutes'); process.exit(1); }, 9 * 60000).unref();
+setTimeout(() => { console.error('Gave up after 15 minutes'); process.exit(1); }, 15 * 60000).unref();
 
 (async () => {
   const wav = fs.readFileSync(writeWav('android.wav', { seconds: 0.5, from: 0 })).toString('base64');
@@ -44,13 +44,20 @@ setTimeout(() => { console.error('Gave up after 9 minutes'); process.exit(1); },
 
   const exported = async name => {
     await page.click('#export');
-    await page.waitForSelector('#result:not([hidden]), #notice:not([hidden])', { timeout: 180000 });
+    await page.waitForSelector('#result:not([hidden]), #notice:not([hidden])', { timeout: 300000 });
     assert.equal(await page.isVisible('#result'), true, await page.textContent('#notice'));
     const text = await page.textContent('#resultText'), file = /^Saved to Movies\/AudioVoice as (.+)$/.exec(text)?.[1];
     assert.ok(file, text);
     adb('pull', `${FOLDER}/${file}`, `${OUT}/${name}`);
     return probe(`${OUT}/${name}`);
   };
+
+  // An emulator draws and encodes without a graphics chip, so give it the lightest picture.
+  await page.evaluate(() => {
+    const glow = document.getElementById('glow');
+    glow.value = 0; glow.dispatchEvent(new Event('input'));
+    [...document.querySelectorAll('#styles button')].find(b => b.textContent === 'Voice bars').click();
+  });
 
   // Record through the real permission dialog.
   shot('android-start');
