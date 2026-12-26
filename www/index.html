@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>AudioVoice</title>
-<meta name="claude:search" content="Audio oscilloscope and voice visualizer. Show the microphone live, record your voice or open an audio file, watch it in 26 styles such as scope trace, ring, voice bars, spectrum and ridgeline, split it into frequency lines, go full screen, and export a video with sound from 720p to 4K. Looks like a bench oscilloscope with a dark screen in a grey housing. Also known as an audiogram or waveform video maker.">
+<meta name="claude:search" content="Audio oscilloscope and voice visualizer. Show the microphone live, record your voice or open an audio file, watch it in 26 styles such as scope trace, ring, voice bars, spectrum and ridgeline, split it into frequency lines, go full screen, soften the edges or leave the background out, and export a video with sound from 720p to 4K. Looks like a bench oscilloscope with a dark screen in a grey housing. Also known as an audiogram or waveform video maker.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="icon.png">
 <link rel="stylesheet" href="app.css">
@@ -58,6 +58,14 @@
       </div>
     </fieldset>
     <fieldset>
+      <legend>Background</legend>
+      <label class="check"><input type="checkbox" id="clear"> No background, only the wave</label>
+      <p class="fine tight" id="clearNote" hidden>The checkerboard is see-through. Lay the exported video over another one in your editor.</p>
+      <p class="sub" id="fadeLabel">Soft edges</p>
+      <div class="seg" id="fade" role="radiogroup" aria-labelledby="fadeLabel"></div>
+      <label class="knob" id="fadeRow">Softness <input type="range" id="fadeSize" min="0.05" max="1" step="0.01"></label>
+    </fieldset>
+    <fieldset>
       <legend>Look</legend>
       <label class="knob">Sensitivity <input type="range" id="gain" min="0.3" max="3" step="0.05"></label>
       <label class="knob">Time window <input type="range" id="window" min="10" max="120" step="1"></label>
@@ -73,9 +81,11 @@
       <div class="pair">
         <div class="seg" id="fps" role="radiogroup" aria-label="Frame rate"></div>
         <div class="seg" id="format" role="radiogroup" aria-label="File type"></div>
+        <div class="seg" id="clearFormat" role="radiogroup" aria-label="File type" hidden></div>
       </div>
       <button id="export" class="export">Export video</button>
       <p id="estimate" class="fine"></p>
+      <p id="formatNote" class="fine" hidden></p>
       <div id="progress" class="progress" hidden>
         <progress id="bar" max="1" value="0"></progress>
         <span id="percent" role="status"></span>

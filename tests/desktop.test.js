@@ -30,6 +30,11 @@ const { OUT, assert, writeWav, probe, choose, exportTo } = require('./flow.js');
   assert.equal(info.video, 'h264');
   if (process.platform === 'win32') assert.equal(info.audio, 'aac');
   assert.ok(info.seconds > 1.5, `recorded ${info.seconds} s`);
+  // The transparent format is made by WebAssembly in threads, which the app's own security policy has to allow.
+  await page.check('#clear');
+  await choose(page, ['720p', 'MOV']);
+  const clear = probe(await exportTo(page, `desktop-${process.platform}.mov`));
+  assert.deepEqual([clear.video, clear.audio, clear.size], ['prores', 'pcm_s16le', '1280x720']);
   assert.deepEqual(errors, []);
   await app.close();
   console.log('desktop: all passed');

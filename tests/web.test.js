@@ -31,7 +31,7 @@ const { OUT, assert, run, writeWav, probe, near, choose, exportTo } = require('.
     await page.waitForTimeout(1000);
     await page.click('#record');
     await page.waitForSelector('#live', { state: 'hidden' });
-    const recorded = await page.evaluate(() => +document.getElementById('time').textContent.split('/ 0:')[1]);
+    const recorded = await (await page.waitForFunction(() => +document.getElementById('time').textContent.split('/ 0:')[1])).jsonValue();
     assert.ok(recorded >= 2, `recorded ${recorded} s`);
     await choose(page, ['720p', '30 fps', 'WebM', 'Tall 9:16']);
     const info = probe(await exportTo(page, 'live.webm'));
@@ -90,9 +90,15 @@ const { OUT, assert, run, writeWav, probe, near, choose, exportTo } = require('.
     require('node:fs').writeFileSync(`${OUT}/stream.mp4`, Buffer.from(streamed, 'base64'));
     assert.equal(probe(`${OUT}/stream.mp4`).frames, 30);
 
+    // Clicks from outside can arrive after a fast computer has finished, so cancel from within the page.
+    const cancelExport = () => page.evaluate(async () => {
+      document.getElementById('export').click();
+      while (document.getElementById('progress').hidden) await new Promise(r => setTimeout(r));
+      document.getElementById('cancel').click();
+    });
     // Cancelling an export over an existing file leaves that file as it was.
     await choose(page, ['4K']);
-    await page.click('#export'); await page.click('#cancel');
+    await cancelExport();
     await page.waitForSelector('#progress', { state: 'hidden' });
     const kept = await page.evaluate(async () => (await (await (await navigator.storage.getDirectory()).getFileHandle('stream.mp4')).getFile()).size);
     assert.equal(kept, require('node:fs').statSync(`${OUT}/stream.mp4`).size);
@@ -100,7 +106,7 @@ const { OUT, assert, run, writeWav, probe, near, choose, exportTo } = require('.
     // Cancel leaves the app usable; a file that is not audio is explained.
     await page.evaluate(() => { globalThis.showSaveFilePicker = undefined; });
     await choose(page, ['4K']);
-    await page.click('#export'); await page.click('#cancel');
+    await cancelExport();
     await page.waitForSelector('#progress', { state: 'hidden' });
     assert.equal(await page.isEnabled('#record'), true); assert.equal(await page.isVisible('#result'), false);
     await page.setInputFiles('#file', __filename);
@@ -176,7 +182,63 @@ const { OUT, assert, run, writeWav, probe, near, choose, exportTo } = require('.
     await page.screenshot({ path: `${OUT}/looks.png` });
   };
 
-  await Promise.all([live(), file(), sizes(), disk(), watching(), looks()]);
+  const clear = async () => {
+    const page = await open();
+    // Soft edges fade into the background color, here on Tunnel, which reaches the frame.
+    const corner = () => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => {
+      const c = document.getElementById('screen'), { data } = c.getContext('2d').getImageData(0, 0, c.width, c.height), at = (x, y) => [...data.slice((y * c.width + x) * 4, (y * c.width + x) * 4 + 4)];
+      let edge = 0, middle = 0;
+      const plain = at(0, 0);
+      const differs = (x, y) => Math.max(...at(x, y).map((v, i) => Math.abs(v - plain[i])));
+      for (let x = 0; x < c.width; x++) { edge = Math.max(edge, differs(x, 1), differs(x, c.height - 2)); middle = Math.max(middle, differs(x, c.height >> 1)); }
+      done({ edge, middle, plain });
+    }))));
+    await page.getByRole('button', { name: 'Tunnel' }).click();
+    assert.ok((await corner()).edge > 40, 'Tunnel is cut off by the frame');
+    for (const kind of ['Sides', 'Round']) {
+      await choose(page, [kind]);
+      const { edge, middle, plain } = await corner();
+      assert.ok(edge <= 3 && middle > 100, `${kind}: edge ${edge}, middle ${middle}`);
+      assert.equal(plain[3], 255);
+    }
+    // No background: nothing is left outside the wave, on the screen and in the files.
+    await page.check('#clear');
+    assert.deepEqual((await corner()).plain, [0, 0, 0, 0]);
+    assert.equal(await page.isDisabled('#grid'), true);
+    await page.screenshot({ path: `${OUT}/clear.png` });
+    await choose(page, ['None', '720p', '60 fps']);
+    await page.getByRole('button', { name: 'Scope' }).click();
+    await page.fill('#glow', '0');
+    await page.setInputFiles('#file', writeWav('one.wav', { channels: 1 }));
+    await page.waitForFunction(() => document.getElementById('source').textContent === 'one');
+    for (const [format, codec, sound, decoder] of [['MOV', 'prores', 'pcm_s16le', []], ['WebM', 'vp9', 'opus', ['-c:v', 'libvpx-vp9']]]) {
+      await choose(page, [format]);
+      const video = await exportTo(page, `clear.${format.toLowerCase()}`), info = probe(video);
+      assert.deepEqual([info.video, info.audio, info.size, info.frames], [codec, sound, '1280x720', 120]);
+      near(info.seconds, 2, 0.06, 'length');
+      const raw = require('node:child_process').spawnSync('ffmpeg', ['-v', 'error', ...decoder, '-i', video, '-vf', 'select=eq(n\\,110),format=gbrap', '-frames:v', '1', '-f', 'rawvideo', '-'], { maxBuffer: 1e8 });
+      assert.equal(raw.status, 0, String(raw.stderr));
+      // Planes: green, blue, red, alpha. The trace is #3dffa0.
+      const n = 1280 * 720, [g, b, r, a] = [0, 1, 2, 3].map(i => raw.stdout.subarray(i * n, (i + 1) * n));
+      let solid = 0, empty = 0, off = 0, faint = 0;
+      for (let i = 0; i < n; i++) {
+        if (a[i] > 250) { solid++; off = Math.max(off, Math.abs(r[i] - 0x3d), Math.abs(g[i] - 0xff), Math.abs(b[i] - 0xa0)); }
+        else if (a[i] < 3) empty++;
+        else if (g[i] < 200) faint++; // a dark fringe
+      }
+      console.log(format, { solid, empty, off, faint });
+      assert.ok(off < 30, 'the wave has its own color');
+      assert.ok(solid > 2000 && empty > n * 0.9, 'only the wave is there');
+      assert.ok(faint < solid * 0.02, 'no dark fringe');
+      const alphas = run('ffmpeg', [...decoder, '-i', video, '-vf', 'alphaextract,crop=iw:ih*0.1:0:ih*0.12,signalstats,metadata=print:key=lavfi.signalstats.YMAX', '-an', '-f', 'null', '-']);
+      const picture = [...alphas.matchAll(/pts_time:([\d.]+)[\s\S]*?YMAX=(\d+)/g)].find(m => +m[2] > 90)[1];
+      near(+picture, 1, 0.05, 'picture starts');
+      const heard = +/silence_end: ([\d.]+)/.exec(run('ffmpeg', ['-i', video, '-af', 'silencedetect=n=-30dB:d=0.3', '-vn', '-f', 'null', '-']))[1];
+      near(heard, 1, 0.03, 'sound starts');
+    }
+  };
+
+  await Promise.all([live(), file(), sizes(), disk(), watching(), looks(), clear()]);
   assert.deepEqual(errors, []);
   await browser.close(); server.close();
   console.log('web: all passed');

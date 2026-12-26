@@ -20,8 +20,8 @@ function base64(bytes) {
 }
 
 /** A new video in the phone's gallery that is written while it is being made. It stays hidden until it is complete. */
-export async function createVideo(name) {
-  const file = await call('create', { name, type: `video/${name.split('.').pop()}` }), piece = 768 * 1024;
+export async function createVideo(name, type) {
+  const file = await call('create', { name, type }), piece = 768 * 1024;
   return {
     ...file,
     writable: new WritableStream({
@@ -34,4 +34,4 @@ export async function createVideo(name) {
   };
 }
 
-export const shareVideo = ({ uri, name }) => call('share', { uri, type: `video/${name.split('.').pop()}` });
+export const shareVideo = ({ uri, type }) => call('share', { uri, type });

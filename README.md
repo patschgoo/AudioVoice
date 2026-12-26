@@ -9,6 +9,9 @@ Talk, or open a recording, and get an oscilloscope video of it with the sound in
   or apart. This separates bass from treble, not one person from another.
 - **Full screen.** Fills the whole display, live or during playback. Press F or the button on the picture.
 - **Colors.** 9 palettes including a green screen, plus your own trace, accent and background.
+- **Soft edges.** Fade the picture out at the sides, or all around as an oval.
+- **No background.** Only the wave, to lay over another video. Exports as MOV (ProRes 4444, for editing programs)
+  or WebM (VP9, for OBS and the web), both with sound. MOV files are large, up to 80 MB a second at 1080p30.
 - **Video.** 720p, 1080p, 2K and 4K; wide, tall or square; 30 or 60 fps; MP4 or WebM.
 
 ## Run it
@@ -46,4 +49,5 @@ To add a style, write a function in `render.js` and add it to `STYLES`.
 `npm test` drives the browser app (set `CHROMIUM_PATH`, or have Chrome installed) `npm run test:desktop`
 the desktop app, and `npm run test:android` the app on a connected phone or emulator. They check the finished videos with `ffprobe` and `ffmpeg`.
 
-Uses [Mediabunny](https://mediabunny.dev) (MPL-2.0) for video files and the Barlow typeface (OFL); licenses are beside the files.
+Uses [Mediabunny](https://mediabunny.dev) (MPL-2.0) for video files,
+[prores-wasm-encoder](https://github.com/OlivierEstevez/ProRes-WASM-encoder) 1.1.0 (LGPL-2.1-or-later) for ProRes and the Barlow typeface (OFL); licenses are beside the files.

@@ -97,6 +97,17 @@ setTimeout(() => { console.error('Gave up after 15 minutes'); process.exit(1); }
     assert.equal(info.size, size); assert.equal(info.frames, 15);
   }
 
+  // Without a background, as MOV and WebM.
+  await choose(page, ['720p']);
+  await page.evaluate(() => document.getElementById('clear').click());
+  for (const [format, codec] of [['MOV', 'prores'], ['WebM', 'vp9']]) {
+    await choose(page, [format]);
+    await wait(700);
+    const info = await exported(`android-clear.${format.toLowerCase()}`);
+    assert.equal(info.video, codec); assert.equal(info.size, '1280x720'); assert.equal(info.frames, 15);
+  }
+  await page.evaluate(() => document.getElementById('clear').click());
+
   // Cancel leaves nothing behind in the gallery.
   const before = adb('shell', 'ls', '-A', FOLDER);
   await choose(page, ['4K']);

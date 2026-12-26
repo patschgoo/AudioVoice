@@ -23,15 +23,43 @@ export function draw(ctx, w, h, clip, t, look, live = false) {
   ctx.globalAlpha = 1;
   ctx.globalCompositeOperation = 'source-over';
   ctx.lineJoin = ctx.lineCap = 'round';
-  ctx.fillStyle = look.bg;
-  ctx.fillRect(0, 0, w, h);
-  if (look.grid) grid(env);
+  if (look.clear) ctx.clearRect(0, 0, w, h);
+  else {
+    ctx.fillStyle = look.bg;
+    ctx.fillRect(0, 0, w, h);
+    if (look.grid) grid(env);
+  }
   const style = STYLES.find(s => s.id === look.style) ?? STYLES[0];
   if (style.lines && look.lines > 1) splitLines(env, style);
   else style.draw(env);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalCompositeOperation = 'source-over';
   ctx.globalAlpha = 1;
+  if (look.fade !== 'off') softEdges(env);
+}
+
+/** Fade the picture out towards the frame, into the background or, without one, into nothing. */
+function softEdges({ ctx, w, h, look }) {
+  const { clear, bg, fade, fadeSize } = look, ease = x => x * x * (3 - 2 * x), steps = 12;
+  // On a background, cover the edges with its color. Without one, erase them.
+  const stops = (shade, at) => {
+    for (let i = 0; i <= steps; i++) for (const [place, keep] of at(i / steps)) shade.addColorStop(place, alpha(bg, clear ? keep : 1 - keep));
+    return shade;
+  };
+  if (clear) ctx.globalCompositeOperation = 'destination-in';
+  if (fade === 'round') {
+    ctx.setTransform(w / 2, 0, 0, h / 2, w / 2, h / 2);
+    ctx.fillStyle = stops(ctx.createRadialGradient(0, 0, 0, 0, 0, 1), f => [[1 - fadeSize + f * fadeSize, 1 - ease(f)]]);
+    ctx.fillRect(-1, -1, 2, 2);
+  } else {
+    for (const [x, y, length] of [[1, 0, w], [0, 1, h]]) {
+      const edge = Math.min(0.5, fadeSize * Math.min(w, h) / 2 / length); // the same width on all four sides
+      ctx.fillStyle = stops(ctx.createLinearGradient(0, 0, x * w, y * h), f => [[f * edge, ease(f)], [1 - f * edge, ease(f)]]);
+      ctx.fillRect(0, 0, w, h);
+    }
+  }
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalCompositeOperation = 'source-over';
 }
 
 /** Stroke with a soft halo made of wide, faint strokes (cheap at any resolution). */
@@ -317,7 +345,10 @@ function ridges(env) {
     const path = new Path2D(); curve(path, pts);
     const fill = new Path2D(path); fill.lineTo(left + width, y + step); fill.lineTo(left, y + step); fill.closePath();
     const f = r / rows, edge = r === rows ? 1 - slide : r === 0 ? slide : 1;
-    ctx.globalAlpha = edge; ctx.fillStyle = look.bg; ctx.fill(fill);
+    ctx.globalAlpha = edge; ctx.fillStyle = look.bg;
+    if (look.clear) ctx.globalCompositeOperation = 'destination-out';
+    ctx.fill(fill);
+    ctx.globalCompositeOperation = 'source-over';
     if (r < 2) glowStroke(env, path, look.a, line * 0.7, edge);
     else { ctx.strokeStyle = mix(look.a, look.b, f); ctx.lineWidth = line * 0.7; ctx.globalAlpha = edge * (1 - f * 0.45); ctx.stroke(path); }
   }
@@ -330,13 +361,13 @@ function heatmap(env) {
   const cols = 260, exact = t / HOP, newest = Math.floor(exact);
   if (!heat) { heat = document.createElement('canvas'); heat.width = cols; heat.height = BANDS; }
   const small = heat.getContext('2d', { willReadFrequently: true }), image = small.createImageData(cols, BANDS);
-  const stops = [rgb(look.bg), rgb(mix(look.bg, look.a, 0.45)), rgb(look.a), rgb(look.b)];
+  const stops = look.clear ? [[...rgb(look.a), 0], [...rgb(look.a), 115], [...rgb(look.a), 255], [...rgb(look.b), 255]]
+    : [look.bg, mix(look.bg, look.a, 0.45), look.a, look.b].map(color => [...rgb(color), 255]);
   for (let x = 0; x < cols; x++) {
     const c = column(env.clip, newest - cols + 1 + x);
     for (let b = 0; b < BANDS; b++) {
       const v = bandLevel(env, c[b]) ** 1.4 * 2.999, k = Math.floor(v), f = v - k, o = ((BANDS - 1 - b) * cols + x) * 4;
-      for (let j = 0; j < 3; j++) image.data[o + j] = stops[k][j] + (stops[k + 1][j] - stops[k][j]) * f;
-      image.data[o + 3] = 255;
+      for (let j = 0; j < 4; j++) image.data[o + j] = stops[k][j] + (stops[k + 1][j] - stops[k][j]) * f;
     }
   }
   small.putImageData(image, 0, 0);

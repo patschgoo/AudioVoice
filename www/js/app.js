@@ -1,9 +1,9 @@
 import { sampleClip } from './clip.js';
 import { STYLES, draw } from './render.js';
-import { PALETTES } from './palettes.js';
+import { PALETTES, isLight } from './palettes.js';
 import { listen, decode } from './mic.js';
 import { isAndroidApp, keepAwake, hideSystemBars, createVideo, shareVideo } from './android.js';
-import { QUALITIES, SHAPES, CODEC_NAMES, frameSize, estimateBytes, findCodecs, exportVideo } from './export.js';
+import { QUALITIES, SHAPES, CODEC_NAMES, frameSize, estimateBytes, findCodecs, fileType, exportVideo } from './export.js';
 
 const $ = id => document.getElementById(id);
 const MAX_RECORDING = 30 * 60; // seconds, about 330 MB of samples in memory
@@ -11,8 +11,8 @@ const MAX_RECORDING = 30 * 60; // seconds, about 330 MB of samples in memory
 // ---- Settings, remembered on this device ----
 
 const { a, b, bg } = PALETTES[0];
-const look = { style: 'scope', a, b, bg, gain: 1, window: 40, thickness: 1.2, glow: 1, grid: true, lines: 1, arrange: 'overlap', rainbow: true };
-const video = { shape: '16:9', quality: 1080, fps: 30, format: 'mp4' };
+const look = { style: 'scope', a, b, bg, gain: 1, window: 40, thickness: 1.2, glow: 1, grid: true, lines: 1, arrange: 'overlap', rainbow: true, clear: false, fade: 'off', fadeSize: 0.4 };
+const video = { shape: '16:9', quality: 1080, fps: 30, format: 'mp4', clearFormat: 'mov' };
 try {
   const saved = JSON.parse(localStorage.getItem('audiovoice') ?? '{}');
   for (const [target, from] of [[look, saved.look], [video, saved.video]]) {
@@ -20,6 +20,9 @@ try {
   }
 } catch { /* storage is unavailable: use the defaults */ }
 const remember = () => { try { localStorage.setItem('audiovoice', JSON.stringify({ look, video })); } catch { /* not essential */ } };
+
+/** What an export makes: without a background, only some file types can keep the transparency. */
+const target = () => ({ ...video, alpha: look.clear, format: look.clear ? video.clearFormat : video.format });
 
 // ---- State ----
 
@@ -46,7 +49,7 @@ const notice = text => { $('notice').textContent = text ?? ''; $('notice').hidde
 
 // ---- Screen ----
 
-const screen = $('screen'), screenCtx = screen.getContext('2d', { alpha: false });
+const screen = $('screen'), screenCtx = screen.getContext('2d');
 
 function fitScreen() {
   const box = $('bezel'), style = getComputedStyle(box), pad = parseFloat(style.paddingLeft) * 2;
@@ -252,14 +255,14 @@ async function drawThumbnails() {
   for (const [i, { style, canvas }] of thumbs.entries()) {
     if (i % 4 === 0) await new Promise(requestAnimationFrame); // a few per frame, so playback stays smooth
     if (run !== thumbRun || listening) return;
-    draw(canvas.getContext('2d'), canvas.width, canvas.height, clip, t, { ...look, style: style.id, grid: false, thickness: look.thickness * 2, window: style.id === 'bars' ? look.window / 2 : look.window });
+    draw(canvas.getContext('2d'), canvas.width, canvas.height, clip, t, { ...look, style: style.id, grid: false, clear: false, thickness: look.thickness * 2, window: style.id === 'bars' ? look.window / 2 : look.window });
   }
 }
 for (const p of PALETTES) {
   const button = document.createElement('button');
   button.title = p.name; button.setAttribute('aria-label', p.name); button.dataset.id = p.id;
   button.innerHTML = `<svg viewBox="0 0 34 44" preserveAspectRatio="xMidYMid slice"><rect width="34" height="44" fill="${p.bg}"/><path d="M4 22c4-16 7-16 10 0s6 14 8 0 5-8 8 0" fill="none" stroke="${p.a}" stroke-width="3" stroke-linecap="round"/><circle cx="17" cy="37" r="2.5" fill="${p.b}"/></svg>`;
-  button.onclick = () => { Object.assign(look, { a: p.a, b: p.b, bg: p.bg }); changed(); };
+  button.onclick = () => { Object.assign(look, { a: p.a, b: p.b, bg: p.bg }, p.id === 'greenscreen' && { grid: false }); changed(); };
   $('palettes').append(button);
 }
 let thumbTimer;
@@ -271,7 +274,15 @@ function showLook() {
   }
   $('colorA').value = look.a; $('colorB').value = look.b; $('colorBg').value = look.bg;
   for (const key of ['gain', 'window', 'thickness', 'glow']) $(key).value = look[key];
-  $('grid').checked = look.grid; $('rainbow').checked = look.rainbow;
+  $('clear').checked = look.clear; $('fadeSize').value = look.fadeSize;
+  $('fadeRow').hidden = look.fade === 'off';
+  // Without a background there is nothing to draw the grid on. Full screen has no checkerboard, so it keeps the color.
+  $('grid').disabled = look.clear;
+  $('format').hidden = look.clear; $('clearFormat').hidden = !look.clear;
+  screen.classList.toggle('clear', look.clear); screen.classList.toggle('light', isLight(look.bg));
+  document.body.style.setProperty('--backdrop', look.bg);
+  $('clearNote').hidden = !look.clear;
+  $('grid').checked = look.grid && !look.clear; $('rainbow').checked = look.rainbow;
   const splits = !!STYLES.find(style => style.id === look.style)?.lines;
   for (const el of document.querySelectorAll('#lines button')) el.disabled = !splits;
   for (const el of document.querySelectorAll('#arrange button, #rainbow')) el.disabled = !splits || look.lines === 1;
@@ -283,11 +294,11 @@ function changed() {
   showLook();
   clearTimeout(thumbTimer); thumbTimer = setTimeout(drawThumbnails, 120);
   if (result) { result = null; $('result').hidden = true; }
-  remember(); dirty = true;
+  remember(); updateEstimate(); dirty = true;
 }
 for (const [id, key] of [['colorA', 'a'], ['colorB', 'b'], ['colorBg', 'bg']]) $(id).oninput = e => { look[key] = e.target.value; changed(); };
-for (const key of ['gain', 'window', 'thickness', 'glow']) $(key).oninput = e => { look[key] = +e.target.value; changed(); };
-for (const key of ['grid', 'rainbow']) $(key).onchange = e => { look[key] = e.target.checked; changed(); };
+for (const key of ['gain', 'window', 'thickness', 'glow', 'fadeSize']) $(key).oninput = e => { look[key] = +e.target.value; changed(); };
+for (const key of ['grid', 'rainbow', 'clear']) $(key).onchange = e => { look[key] = e.target.checked; changed(); };
 
 // ---- Video ----
 
@@ -314,30 +325,36 @@ function choices(id, options, target = video, after = () => { result = null; $('
 }
 choices('lines', [[1, 'Off'], [3, '3 lines'], [5, '5 lines'], [8, '8 lines']], look, () => changed());
 choices('arrange', [['overlap', 'Overlapping'], ['separate', 'Separate']], look, () => changed());
+choices('fade', [['off', 'None'], ['sides', 'Sides'], ['round', 'Round']], look, () => changed());
 choices('shape', SHAPES.map(s => [s.id, `${s.name} ${s.id}`]));
 choices('quality', QUALITIES.map(q => [q.id, q.name]));
 choices('fps', [[30, '30 fps'], [60, '60 fps']]);
 choices('format', [['mp4', 'MP4'], ['webm', 'WebM']]);
+// claude.ai does not hand over MOV files.
+choices('clearFormat', globalThis.claude?.use ? [['webm', 'WebM']] : [['mov', 'MOV'], ['webm', 'WebM']]);
 
 let estimateRun = 0;
 async function updateEstimate() {
-  const run = ++estimateRun, codecs = listening ? null : await findCodecs(video, clip).catch(() => null);
+  const run = ++estimateRun, made = target(), codecs = listening ? null : await findCodecs(made, clip).catch(() => null);
   if (run !== estimateRun) return;
-  const { width, height } = frameSize(video);
+  $('formatNote').hidden = !made.alpha;
+  $('formatNote').textContent = made.format === 'mov' ? 'For editing programs such as Premiere Pro, After Effects, DaVinci Resolve and Final Cut. The files are large. If yours shows black instead, export an MP4 in the Green screen colors and remove the green there.'
+    : 'For OBS, websites and other programs that read transparent WebM. Many editing programs show it on black, so use MOV there.';
+  const { width, height } = frameSize(made);
   $('export').disabled = !!exporting || !!listening || !codecs;
   $('estimate').textContent = listening?.live ? 'Live view is not saved. To make a video, press Record.'
     : listening ? 'Press Stop first. You can still change every setting afterwards.'
-    : codecs ? `${width} × ${height}, ${CODEC_NAMES[codecs.video]} with ${CODEC_NAMES[codecs.audio]} sound, up to ${size(estimateBytes(video, clip.duration))}`
+    : codecs ? `${width} × ${height}, ${CODEC_NAMES[codecs.video]} with ${CODEC_NAMES[codecs.audio]} sound, up to ${size(estimateBytes(made, clip.duration))}`
     : !globalThis.VideoEncoder ? 'This browser cannot make videos. Use Chrome, Edge or the Windows app.'
-    : `This device cannot make ${width} × ${height} ${video.format === 'mp4' ? 'MP4' : 'WebM'} videos. Try a lower quality or the other file type.`;
+    : `This device cannot make ${width} × ${height} ${made.format === 'mp4' ? 'MP4' : 'WebM'} videos. Try a lower quality or the other file type.`;
 }
 
 /** Where the system has a save dialog, stream straight to disk: a long 4K video may not fit in memory. */
-async function pickFile(name) {
-  if (isAndroidApp) return createVideo(name);
+async function pickFile(name, format) {
+  if (isAndroidApp) return createVideo(name, fileType(format));
   if (!globalThis.showSaveFilePicker) return null;
   try {
-    const handle = await showSaveFilePicker({ suggestedName: name, types: [{ description: 'Video', accept: { [`video/${video.format}`]: [`.${video.format}`] } }] });
+    const handle = await showSaveFilePicker({ suggestedName: name, types: [{ description: 'Video', accept: { [fileType(format)]: [`.${format}`] } }] });
     return {
       name: handle.name,
       writable: await handle.createWritable(),
@@ -350,23 +367,24 @@ async function pickFile(name) {
 }
 
 $('export').onclick = async () => {
-  const name = `${clip.name.replace(/[\\/:*?"<>|]/g, '-')} ${video.quality}p.${video.format}`;
+  const made = target(), name = `${clip.name.replace(/[\\/:*?"<>|]/g, '-')} ${made.quality}p${made.alpha ? ' no background' : ''}.${made.format}`;
   setFull(false); stopPlaying(); notice(); result = null;
   exporting = new AbortController();
   $('bar').value = 0; $('percent').textContent = '0%';
   let file = null;
   try {
-    file = await pickFile(name);
+    file = await pickFile(name, made.format);
     refresh();
     $('progress').scrollIntoView({ block: 'nearest' });
     const { blob } = await exportVideo({
-      clip, look: { ...look }, video: { ...video }, writable: file?.writable, signal: exporting.signal,
+      clip, look: { ...look }, video: made, writable: file?.writable, signal: exporting.signal,
       onProgress(done, frame) {
         $('bar').value = done; $('percent').textContent = `${Math.floor(done * 100)}%`;
+        screenCtx.clearRect(0, 0, screen.width, screen.height);
         screenCtx.drawImage(frame, 0, 0, screen.width, screen.height);
       },
     });
-    result = { blob, name: file?.name ?? name, uri: file?.uri };
+    result = { blob, name: file?.name ?? name, uri: file?.uri, type: fileType(made.format) };
     $('resultText').textContent = blob ? `Your video is ready: ${result.name}, ${size(blob.size)}` : isAndroidApp ? `Saved to ${file.folder} as ${result.name}` : `Saved ${result.name}`;
     $('save').hidden = !blob;
     $('share').hidden = !result.uri;

@@ -43,6 +43,7 @@ async function exportTo(page, name) {
     HTMLAnchorElement.prototype.click = () => {};
   });
   await page.click('#save');
+  await page.evaluate(() => { URL.createObjectURL = kept; }); // the encoders start their workers with it
   const data = await page.evaluate(() => new Promise(done => { const r = new FileReader(); r.onload = () => done(r.result.split(',')[1]); r.readAsDataURL(savedBlob); }));
   const file = path.join(OUT, name);
   fs.writeFileSync(file, Buffer.from(data, 'base64'));
