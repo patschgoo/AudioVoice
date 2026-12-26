@@ -19,7 +19,10 @@ function writeWav(name, { rate = 44100, channels = 2, seconds = 2, from = 1 } = 
 
 const run = (tool, args) => { const r = spawnSync(tool, args, { encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); return r.stdout + r.stderr; };
 function probe(file) {
-  const { streams, format } = JSON.parse(run('ffprobe', ['-v', 'error', '-count_packets', '-show_streams', '-show_format', '-of', 'json', file]));
+  const seen = spawnSync('ffprobe', ['-v', 'error', '-count_packets', '-show_streams', '-show_format', '-of', 'json', file], { encoding: 'utf8' });
+  assert.equal(seen.status, 0, seen.stderr);
+  if (seen.stderr) console.log(`ffprobe on ${path.basename(file)}: ${seen.stderr}`);
+  const { streams, format } = JSON.parse(seen.stdout);
   const v = streams.find(s => s.codec_type === 'video'), a = streams.find(s => s.codec_type === 'audio');
   const info = { video: v.codec_name, size: `${v.width}x${v.height}`, frames: +v.nb_read_packets, audio: a.codec_name, channels: a.channels, seconds: +format.duration, bytes: +format.size };
   console.log(path.basename(file), JSON.stringify(info));
