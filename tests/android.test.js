@@ -106,6 +106,14 @@ setTimeout(() => { console.error('Gave up after 15 minutes'); process.exit(1); }
   await wait(500);
   assert.equal(adb('shell', 'ls', '-A', FOLDER), before);
 
+  // Live view runs, and leaves nothing behind.
+  await page.evaluate(() => document.getElementById('watch').click());
+  await page.waitForSelector('#live.view:not([hidden])', { timeout: 15000 });
+  await wait(1500);
+  await page.evaluate(() => document.getElementById('watch').click());
+  await page.waitForSelector('#live', { state: 'hidden' });
+  assert.equal(await page.textContent('#source'), 'tone');
+
   // Full screen hides the system bars, and Back leaves it but not the app.
   await page.evaluate(() => document.getElementById('full').click());
   await wait(2500);

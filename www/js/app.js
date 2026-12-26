@@ -1,7 +1,7 @@
 import { sampleClip } from './clip.js';
 import { STYLES, draw } from './render.js';
 import { PALETTES } from './palettes.js';
-import { startRecording, decode } from './mic.js';
+import { listen, decode } from './mic.js';
 import { isAndroidApp, keepAwake, hideSystemBars, createVideo, shareVideo } from './android.js';
 import { QUALITIES, SHAPES, CODEC_NAMES, frameSize, estimateBytes, findCodecs, exportVideo } from './export.js';
 
@@ -26,7 +26,8 @@ const remember = () => { try { localStorage.setItem('audiovoice', JSON.stringify
 let clip = sampleClip();
 let isSample = true;
 let position = loudMoment(clip);
-let recording = null, starting = false;
+let listening = null; // the open microphone: { clip, live, stop, before }
+let starting = false;
 let playing = null;   // { context, node, startedAt, from }
 let exporting = null; // AbortController
 let result = null;    // { blob, name }
@@ -62,8 +63,8 @@ resize.observe($('bezel')); resize.observe($('overview'));
 
 function drawOverview() {
   const canvas = $('overview'), ctx = canvas.getContext('2d'), { width: w, height: h } = canvas;
-  const style = getComputedStyle(document.body), level = clip.level(!!recording), bars = Math.max(1, Math.floor(w / (4 * (devicePixelRatio || 1))));
-  const done = recording ? 1 : position / (clip.duration || 1);
+  const style = getComputedStyle(document.body), level = clip.level(!!listening), bars = Math.max(1, Math.floor(w / (4 * (devicePixelRatio || 1))));
+  const done = listening ? 1 : position / (clip.duration || 1);
   ctx.clearRect(0, 0, w, h);
   for (let i = 0; i < bars; i++) {
     const from = Math.floor(i / bars * clip.peaks.length), to = Math.max(from + 1, Math.floor((i + 1) / bars * clip.peaks.length));
@@ -82,17 +83,17 @@ function tick() {
     position = playing.from + Math.max(0, playing.context.currentTime - playing.startedAt);
     if (position >= clip.duration) { stopPlaying(); position = clip.duration; }
   }
-  if (recording) {
+  if (listening) {
     position = clip.duration;
-    $('liveTime').textContent = clock(position);
-    if (position >= MAX_RECORDING) stopRecording();
+    if (!listening.live) $('liveTime').textContent = clock(position);
+    if (!listening.live && position >= MAX_RECORDING) stopListening();
   }
-  if (!dirty && !playing && !recording) return;
+  if (!dirty && !playing && !listening) return;
   dirty = false;
-  draw(screenCtx, screen.width, screen.height, clip, position, look, !!recording);
+  draw(screenCtx, screen.width, screen.height, clip, position, look, !!listening);
   drawOverview();
   $('seek').value = position / (clip.duration || 1);
-  $('time').textContent = recording ? clock(position) : `${clock(position)} / ${clock(clip.duration)}`;
+  $('time').textContent = listening ? (listening.live ? 'Live' : clock(position)) : `${clock(position)} / ${clock(clip.duration)}`;
 }
 
 // ---- Transport ----
@@ -100,19 +101,27 @@ function tick() {
 function refresh() {
   const busy = !!exporting;
   $('record').disabled = busy || starting;
-  $('record').classList.toggle('on', !!recording);
+  const live = !!listening?.live, recording = !!listening && !live;
+  $('record').classList.toggle('on', recording);
   $('recordLabel').textContent = recording ? 'Stop' : 'Record';
-  $('live').hidden = !recording;
-  $('open').disabled = $('play').disabled = $('seek').disabled = busy || !!recording || starting;
+  $('watch').disabled = busy || starting || recording;
+  $('watch').classList.toggle('on', live);
+  $('watchLabel').textContent = live ? 'Stop' : 'Live';
+  $('watch').setAttribute('aria-label', live ? 'Stop live view' : 'Live view');
+  $('live').classList.toggle('view', live);
+  $('liveText').textContent = live ? 'Live' : 'Recording';
+  $('liveTime').textContent = '';
+  $('live').hidden = !listening;
+  $('open').disabled = $('play').disabled = $('seek').disabled = busy || !!listening || starting;
   $('playIcon').setAttribute('d', playing ? 'M6 4h4v16H6zM14 4h4v16h-4z' : 'M7 4l13 8-13 8z');
   $('play').setAttribute('aria-label', playing ? 'Pause' : 'Play');
-  $('source').textContent = recording ? 'Listening to your microphone' : isSample ? 'Sample sound. Press Record and talk, or open a file.' : clip.name;
+  $('source').textContent = live ? 'Live from your microphone. Nothing is saved.' : recording ? 'Recording your microphone' : isSample ? 'Sample sound. Press Live or Record and talk, or open a file.' : clip.name;
   for (const el of document.querySelectorAll('.panel button, .panel input, .panel select')) if (el.id !== 'cancel') el.disabled = busy;
   if (!busy) showLook();
   $('progress').hidden = !busy;
   $('result').hidden = !result || busy;
   updateEstimate();
-  keepAwake(!!recording || busy);
+  keepAwake(!!listening || busy);
   dirty = true;
 }
 
@@ -141,38 +150,58 @@ function stopPlaying() {
   playing.context.close(); playing = null; refresh();
 }
 
-async function record() {
+/** Open the microphone, to record or only to watch. */
+async function startListening(live) {
+  if (listening) await stopListening(); // from live view straight into a recording
   stopPlaying(); notice(); starting = true; refresh();
   try {
-    const session = await startRecording($('mic').value);
-    recording = session; clip = session.clip; isSample = false; result = null;
-    session.ended.then(() => { if (recording === session) { stopRecording(); notice('The microphone was disconnected. What you recorded so far is kept.'); } });
+    const session = await listen($('mic').value, live);
+    session.before = { clip, isSample, position };
+    listening = session; clip = session.clip; isSample = false; result = null;
+    session.ended.then(async () => {
+      if (listening !== session) return;
+      await stopListening();
+      notice(live ? 'The microphone was disconnected.' : 'The microphone was disconnected. What you recorded so far is kept.');
+    });
     listMicrophones();
   } catch (error) {
+    const button = live ? 'Live' : 'Record';
     notice(error.name === 'NotFoundError' ? 'No microphone was found. Connect one, or open an audio file instead.'
-      : error.name === 'NotAllowedError' && isAndroidApp ? 'AudioVoice may not use the microphone. Allow it in Android Settings, Apps, AudioVoice, Permissions, then press Record again.'
-      : error.name === 'NotAllowedError' ? 'The microphone is blocked here. Allow it for this page and press Record again. Inside the Claude phone app it is not available, so open this page in your browser, or open an audio file.'
+      : error.name === 'NotAllowedError' && isAndroidApp ? `AudioVoice may not use the microphone. Allow it in Android Settings, Apps, AudioVoice, Permissions, then press ${button} again.`
+      : error.name === 'NotAllowedError' ? `The microphone is blocked here. Allow it for this page and press ${button} again. Inside the Claude phone app it is not available, so open this page in your browser, or open an audio file.`
       : `The microphone could not start (${error.message}). Another app may be using it.`);
   }
   starting = false; refresh();
 }
-async function stopRecording() {
-  const session = recording;
-  recording = null;
+
+/** End a live view, returning to what was open before, or end a recording and keep it. */
+async function stopListening() {
+  const session = listening;
+  listening = null;
   await session.stop();
-  if (clip.duration < 0.2) { setClip(sampleClip(), true); notice('That recording was too short to use. Press Record, talk, then press Stop.'); return; }
+  const short = !session.live && clip.duration < 0.2;
+  if (session.live || short) {
+    setClip(session.before.clip, session.before.isSample);
+    position = session.before.position;
+    if (short) notice('That recording was too short to use. Press Record, talk, then press Stop.');
+    return;
+  }
   const at = new Date();
   clip.name = `recording ${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')} ${String(at.getHours()).padStart(2, '0')}.${String(at.getMinutes()).padStart(2, '0')}`;
   setClip(clip);
 }
 
-// Android silences the microphone for apps in the background, so end the take there.
-addEventListener('appleft', () => {
-  if (recording) stopRecording().then(() => notice('Recording stopped because you left the app. What you recorded so far is kept.'));
+// Android silences the microphone for apps in the background, so stop listening there.
+addEventListener('appleft', async () => {
+  if (!listening) return;
+  const { live } = listening;
+  await stopListening();
+  notice(live ? 'Live view stopped because you left the app.' : 'Recording stopped because you left the app. What you recorded so far is kept.');
 });
 
 async function openFile(file) {
-  if (!file || recording || exporting || starting) return;
+  if (!file || exporting || starting || (listening && !listening.live)) return;
+  if (listening) await stopListening();
   stopPlaying(); notice(); $('source').textContent = `Opening ${file.name}`;
   try { setClip(await decode(file)); }
   catch { refresh(); notice(`${file.name} could not be opened. MP3, WAV, M4A, OGG and FLAC files work, and most videos with sound.`); }
@@ -186,7 +215,9 @@ async function listMicrophones() {
   $('micRow').hidden = devices.length < 2;
 }
 
-$('record').onclick = () => (recording ? stopRecording() : record());
+$('record').onclick = () => (listening && !listening.live ? stopListening() : startListening(false));
+$('watch').onclick = () => (listening ? stopListening() : startListening(true));
+$('mic').onchange = async () => { if (listening?.live) { await stopListening(); startListening(true); } };
 $('play').onclick = () => (playing ? stopPlaying() : play());
 $('seek').oninput = e => { const was = playing; stopPlaying(); position = e.target.value * clip.duration; dirty = true; if (was) play(); };
 $('open').onclick = () => $('file').click();
@@ -220,7 +251,7 @@ async function drawThumbnails() {
   const run = ++thumbRun, t = loudMoment(clip);
   for (const [i, { style, canvas }] of thumbs.entries()) {
     if (i % 4 === 0) await new Promise(requestAnimationFrame); // a few per frame, so playback stays smooth
-    if (run !== thumbRun || recording) return;
+    if (run !== thumbRun || listening) return;
     draw(canvas.getContext('2d'), canvas.width, canvas.height, clip, t, { ...look, style: style.id, grid: false, thickness: look.thickness * 2, window: style.id === 'bars' ? look.window / 2 : look.window });
   }
 }
@@ -290,11 +321,12 @@ choices('format', [['mp4', 'MP4'], ['webm', 'WebM']]);
 
 let estimateRun = 0;
 async function updateEstimate() {
-  const run = ++estimateRun, codecs = recording ? null : await findCodecs(video, clip).catch(() => null);
+  const run = ++estimateRun, codecs = listening ? null : await findCodecs(video, clip).catch(() => null);
   if (run !== estimateRun) return;
   const { width, height } = frameSize(video);
-  $('export').disabled = !!exporting || !!recording || !codecs;
-  $('estimate').textContent = recording ? 'Press Stop first. You can still change every setting afterwards.'
+  $('export').disabled = !!exporting || !!listening || !codecs;
+  $('estimate').textContent = listening?.live ? 'Live view is not saved. To make a video, press Record.'
+    : listening ? 'Press Stop first. You can still change every setting afterwards.'
     : codecs ? `${width} × ${height}, ${CODEC_NAMES[codecs.video]} with ${CODEC_NAMES[codecs.audio]} sound, up to ${size(estimateBytes(video, clip.duration))}`
     : !globalThis.VideoEncoder ? 'This browser cannot make videos. Use Chrome, Edge or the Windows app.'
     : `This device cannot make ${width} × ${height} ${video.format === 'mp4' ? 'MP4' : 'WebM'} videos. Try a lower quality or the other file type.`;

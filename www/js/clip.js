@@ -5,7 +5,9 @@ const CHUNK = 1 << 16;
 let nextId = 1;
 
 export class Clip {
-  constructor(rate, channels = 1, name = 'recording') {
+  /** @param keep  seconds to hold on to; a live view forgets everything older */
+  constructor(rate, channels = 1, name = 'recording', keep = Infinity) {
+    this.keep = keep;
     this.id = nextId++;
     this.rate = rate;
     this.name = name;
@@ -50,6 +52,11 @@ export class Clip {
     }
     this.length += n;
     this.cachedLevel = 0;
+    if (this.duration > this.keep) {
+      const old = Math.floor((this.length - this.keep * this.rate) / CHUNK) - 1;
+      for (const chunks of this.data) if (old >= 0) delete chunks[old];
+      if (this.peaks.length > this.keep * 40) this.peaks.splice(0, this.keep * 20);
+    }
   }
 
   /** Fill `out` with samples from `start`; anything outside the clip is silence. */
@@ -61,7 +68,7 @@ export class Clip {
       if (at >= this.length) { out.fill(0, i); break; }
       const slot = Math.floor(at / CHUNK), offset = at % CHUNK;
       const take = Math.min(out.length - i, CHUNK - offset, this.length - at);
-      out.set(chunks[slot].subarray(offset, offset + take), i);
+      if (chunks[slot]) out.set(chunks[slot].subarray(offset, offset + take), i); else out.fill(0, i, i + take);
       i += take;
     }
     return out;

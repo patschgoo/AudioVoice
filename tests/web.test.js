@@ -109,6 +109,41 @@ const { OUT, assert, run, writeWav, probe, near, choose, exportTo } = require('.
 
   };
 
+  const watching = async () => {
+    const page = await open();
+    await page.setInputFiles('#file', writeWav('before.wav', { seconds: 1, from: 0 }));
+    await page.waitForFunction(() => document.getElementById('source').textContent === 'before');
+    // Live view shows a moving picture, offers no export, and gives back what was open.
+    await page.click('#watch');
+    await page.waitForSelector('#live.view:not([hidden])');
+    await page.waitForTimeout(1000);
+    const picture = () => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(document.getElementById('screen').toDataURL())))));
+    await page.getByRole('button', { name: 'Voice bars' }).click();
+    const first = await picture();
+    await page.waitForTimeout(300);
+    assert.notEqual(await picture(), first);
+    assert.equal(await page.isDisabled('#export'), true);
+    await page.screenshot({ path: `${OUT}/live.png` });
+    await page.click('#watch');
+    await page.waitForSelector('#live', { state: 'hidden' });
+    assert.equal(await page.textContent('#source'), 'before');
+    // Live view can go straight into a recording.
+    await page.click('#watch');
+    await page.waitForSelector('#live.view:not([hidden])');
+    await page.click('#record');
+    await page.waitForSelector('#live:not(.view):not([hidden])');
+    await page.waitForTimeout(800);
+    await page.click('#record');
+    await page.waitForFunction(() => document.getElementById('source').textContent.startsWith('recording '));
+    // An hour of live sound takes no more memory than half a minute, and the newest part still reads right.
+    assert.deepEqual(await page.evaluate(async () => {
+      const { Clip } = await import('/js/clip.js'), clip = new Clip(8000, 1, 'live', 30), second = new Float32Array(8000).fill(0.5);
+      for (let i = 0; i < 3600; i++) clip.append([second]);
+      const out = clip.read(0, clip.length - 8000 * 29, new Float32Array(8000 * 29));
+      return { chunks: Object.keys(clip.data[0]).length <= 7, peaks: clip.peaks.length <= 1201, right: out.every(v => v === 0.5), old: clip.read(0, 0, new Float32Array(4))[0] };
+    }), { chunks: true, peaks: true, right: true, old: 0 });
+  };
+
   const looks = async () => {
     const page = await open();
     // Every style draws something of its own, and splitting changes the picture where it is offered.
@@ -141,7 +176,7 @@ const { OUT, assert, run, writeWav, probe, near, choose, exportTo } = require('.
     await page.screenshot({ path: `${OUT}/looks.png` });
   };
 
-  await Promise.all([live(), file(), sizes(), disk(), looks()]);
+  await Promise.all([live(), file(), sizes(), disk(), watching(), looks()]);
   assert.deepEqual(errors, []);
   await browser.close(); server.close();
   console.log('web: all passed');

@@ -2,7 +2,8 @@
 
 Talk, or open a recording, and get an oscilloscope video of it with the sound included.
 
-- **Live or from a file.** Record from a microphone, or open MP3, WAV, M4A, OGG, FLAC and most videos.
+- **Live view.** Watch the microphone for as long as you like. Only the last 30 seconds are held in memory, and nothing is saved.
+- **Recording or file.** Record from a microphone, or open MP3, WAV, M4A, OGG, FLAC and most videos.
 - **26 styles.** Lines, round shapes, bars and meters, and scenes.
 - **Split by pitch.** 12 of the styles can draw 3, 5 or 8 frequency ranges as lines of their own, over each other
   or apart. This separates bass from treble, not one person from another.

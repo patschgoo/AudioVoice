@@ -1,7 +1,7 @@
 import { Clip } from './clip.js';
 
-/** Open the microphone and grow a Clip with uncompressed samples until stop(). */
-export async function startRecording(deviceId) {
+/** Open the microphone and grow a Clip with uncompressed samples until stop(). With `live`, only the last seconds are kept. */
+export async function listen(deviceId, live = false) {
   if (!navigator.mediaDevices?.getUserMedia) throw new DOMException('No microphone access here', 'NotAllowedError');
   const stream = await navigator.mediaDevices.getUserMedia({
     // Voice-call processing would reshape the waveform, so ask for the plain signal.
@@ -16,7 +16,7 @@ export async function startRecording(deviceId) {
   };
   try {
     await context.resume();
-    const clip = new Clip(context.sampleRate, 1, 'recording');
+    const clip = new Clip(context.sampleRate, 1, live ? 'live' : 'recording', live ? 30 : Infinity);
     const source = context.createMediaStreamSource(stream);
     try {
       await context.audioWorklet.addModule(new URL('./recorder-worklet.js', import.meta.url));
@@ -27,7 +27,7 @@ export async function startRecording(deviceId) {
       node.onaudioprocess = e => clip.append([e.inputBuffer.getChannelData(0)]);
     }
     source.connect(node).connect(context.destination); // the tap outputs silence
-    return { clip, stop, ended: new Promise(done => { stream.getAudioTracks()[0].onended = done; }) };
+    return { clip, live, stop, ended: new Promise(done => { stream.getAudioTracks()[0].onended = done; }) };
   } catch (error) { await stop(); throw error; }
 }
 
