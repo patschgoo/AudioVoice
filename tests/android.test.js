@@ -109,7 +109,10 @@ setTimeout(() => { console.error('Gave up after 15 minutes'); process.exit(1); }
   await page.waitForSelector('#live:not([hidden])');
   await wait(1500);
   adb('shell', 'input', 'keyevent', 'BACK');
-  await wait(1500);
+  // A slow emulator takes a while to stop the activity, and coming back sooner would cancel that.
+  let recording = true;
+  for (let i = 0; i < 40 && recording; i++) { await wait(500); recording = await page.evaluate(() => !document.getElementById('live').hidden); }
+  if (recording) console.log(adb('shell', 'dumpsys activity activities | grep -E "ResumedActivity|audiovoice.*state=|mStopped|state="').slice(0, 3000), adb('logcat', '-d', '-t', '60', '-s', 'Capacitor:*', 'Capacitor/Console:*'));
   adb('shell', 'am', 'start', '-W', '-n', `${PKG}/io.github.patschgoo.audiovoice.MainActivity`);
   await page.waitForSelector('#notice:not([hidden])');
   assert.match(await page.textContent('#notice'), /kept/);
