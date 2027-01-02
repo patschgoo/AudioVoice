@@ -1,12 +1,14 @@
-// Renders a clip to a video file frame by frame. It is not a screen capture: a slow
+// Writes a clip as a video, a sound file or a GIF. Video is rendered frame by frame. It is not a screen capture: a slow
 // computer takes longer, but never drops a frame, whatever the resolution.
 
 import {
-  Output, Mp4OutputFormat, MovOutputFormat, WebMOutputFormat, BufferTarget, StreamTarget, CanvasSource, VideoSampleSource, VideoSample,
+  Output, Mp4OutputFormat, MovOutputFormat, WebMOutputFormat, MkvOutputFormat, Mp3OutputFormat, WavOutputFormat, FlacOutputFormat, OggOutputFormat,
+  BufferTarget, StreamTarget, CanvasSource, VideoSampleSource, VideoSample,
   EncodedVideoPacketSource, EncodedPacket, AudioBufferSource,
-  getFirstEncodableVideoCodec, getFirstEncodableAudioCodec,
+  getFirstEncodableVideoCodec, getFirstEncodableAudioCodec, canEncodeAudio,
 } from '../vendor/mediabunny.min.mjs';
 import { draw } from './render.js';
+import { breathe } from './sound.js';
 
 export const QUALITIES = [
   { id: 720, name: '720p', mbps: 6 },
@@ -19,41 +21,74 @@ export const SHAPES = [
   { id: '9:16', name: 'Tall', x: 9, y: 16 },
   { id: '1:1', name: 'Square', x: 1, y: 1 },
 ];
-const CODECS = { mp4: { video: ['avc', 'hevc', 'av1', 'vp9'], audio: ['aac', 'opus'] }, webm: { video: ['vp9', 'av1', 'vp8'], audio: ['opus'] } };
-export const CODEC_NAMES = { prores: 'ProRes 4444', 'pcm-s16': 'uncompressed', avc: 'H.264', hevc: 'H.265', av1: 'AV1', vp9: 'VP9', vp8: 'VP8', aac: 'AAC', opus: 'Opus' };
+const H264 = { video: ['avc', 'hevc', 'av1', 'vp9'], audio: ['aac', 'opus'] };
+const CODECS = {
+  mp4: H264, mov: { video: ['avc', 'hevc'], audio: ['aac', 'pcm-s16'] }, mkv: H264, webm: { video: ['vp9', 'av1', 'vp8'], audio: ['opus'] },
+  mp3: { audio: ['mp3'] }, wav: { audio: ['pcm-s16'] }, m4a: { audio: ['aac'] }, flac: { audio: ['flac'] }, ogg: { audio: ['opus'] },
+};
+export const VIDEO_FORMATS = [['mp4', 'MP4'], ['webm', 'WebM'], ['mov', 'MOV'], ['mkv', 'MKV'], ['gif', 'GIF']];
+export const SOUND_FORMATS = [['mp3', 'MP3'], ['wav', 'WAV'], ['m4a', 'M4A'], ['flac', 'FLAC'], ['ogg', 'OGG']];
+export const CODEC_NAMES = { prores: 'ProRes 4444', 'pcm-s16': 'uncompressed', avc: 'H.264', hevc: 'H.265', av1: 'AV1', vp9: 'VP9', vp8: 'VP8', aac: 'AAC', opus: 'Opus', mp3: 'MP3', flac: 'FLAC' };
+export const GIF_SECONDS = 30;
 const AUDIO_BITRATE = 192000;
 
-export function frameSize({ shape, quality }) {
+export function frameSize({ shape, quality, format }) {
   const { x, y } = SHAPES.find(s => s.id === shape), short = Math.min(x, y);
-  return { width: quality * x / short, height: quality * y / short };
+  // A GIF holds every frame almost uncompressed, so it is made smaller.
+  const size = format === 'gif' ? { 720: 360, 1080: 540 }[quality] ?? 720 : quality;
+  return { width: size * x / short, height: size * y / short };
 }
+export const frameRate = ({ fps, format }) => (format === 'gif' ? (fps > 30 ? 25 : 20) : fps);
 
 export function bitrate({ shape, quality, fps }) {
   const { width, height } = frameSize({ shape, quality });
   return QUALITIES.find(q => q.id === quality).mbps * 1e6 * (width * height) / (quality * quality * 16 / 9) * (fps > 30 ? 1.5 : 1);
 }
 
-/** An upper limit. ProRes has no set bitrate: its frames took 0.8 to 10.7 bits per pixel over all styles. */
-export function estimateBytes(video, seconds) {
-  const { width, height } = frameSize(video);
-  const picture = video.format === 'mov' ? 10.7 * width * height * video.fps : bitrate(video) * (video.alpha ? 1.5 : 1);
-  return (picture + (video.format === 'mov' ? 1536000 : AUDIO_BITRATE)) * seconds / 8;
+/** An upper limit in bytes. `kind` is 'both', 'picture' or 'sound'. */
+export function estimateBytes(kind, format, video, clip) {
+  const { width, height } = frameSize({ ...video, format }), seconds = format === 'gif' ? Math.min(GIF_SECONDS, clip.duration) : clip.duration;
+  const raw = clip.channels * 16 * audioRate(clip), prores = format === 'mov' && video.alpha;
+  const sound = kind === 'picture' ? 0 : format === 'wav' || prores ? raw : format === 'flac' ? raw * 0.75 : AUDIO_BITRATE;
+  const picture = kind === 'sound' ? 0
+    : format === 'gif' ? width * height * frameRate({ ...video, format }) * 5
+    : prores ? 10.7 * width * height * video.fps // it has no set bitrate: frames took 0.8 to 10.7 bits per pixel over all styles
+    : bitrate(video) * (video.alpha ? 1.5 : 1);
+  return (picture + sound) * seconds / 8;
 }
 
 /** Encoded at 48 kHz unless the clip already has a rate every codec accepts. */
 const audioRate = clip => (clip.rate === 44100 ? 44100 : 48000);
 
-/** Which codecs this device can use for the chosen settings, or null. `video.alpha` asks for a transparent background. */
-export async function findCodecs(video, clip) {
-  // Made by code that comes with the app, so it works wherever threads do.
-  if (video.format === 'mov') return globalThis.Worker && globalThis.WebAssembly ? { video: 'prores', audio: 'pcm-s16', sampleRate: audioRate(clip) } : null;
+/** Encoders that come with the app, for formats the system cannot write. Loaded when first needed. */
+const OWN = {
+  mp3: async () => (await import('../vendor/mediabunny-mp3-encoder.min.mjs')).registerMp3Encoder(),
+  flac: async () => (await import('../vendor/mediabunny-flac-encoder.min.mjs')).registerFlacEncoder(),
+};
+const loading = {};
+async function ensureEncoder(codec) {
+  if (OWN[codec] && !loading[codec] && !await canEncodeAudio(codec)) loading[codec] = OWN[codec]();
+  await loading[codec];
+}
+
+/** Which codecs this device can use for one file, or null. `video.alpha` asks for a transparent background. */
+export async function findCodecs(kind, format, video, clip) {
+  if (format === 'gif') return {};
   if (!globalThis.VideoEncoder || !globalThis.AudioEncoder) return null;
-  const size = frameSize(video), list = CODECS[video.format];
-  const v = await getFirstEncodableVideoCodec(video.alpha ? ['vp9', 'vp8'] : list.video, { ...size, bitrate: bitrate(video) });
-  const rates = [audioRate(clip), 48000];
-  for (const sampleRate of rates) {
-    const a = await getFirstEncodableAudioCodec(list.audio, { numberOfChannels: clip.channels, sampleRate, bitrate: AUDIO_BITRATE });
-    if (v && a) return { video: v, audio: a, sampleRate };
+  const list = CODECS[format], found = {};
+  if (kind !== 'sound') {
+    const size = frameSize(video);
+    // ProRes is made by code that comes with the app, so it works wherever threads do.
+    if (video.alpha && format === 'mov') found.video = globalThis.Worker && globalThis.WebAssembly ? 'prores' : null;
+    else found.video = await getFirstEncodableVideoCodec(video.alpha ? ['vp9', 'vp8'] : list.video, { ...size, bitrate: bitrate(video) });
+    if (!found.video) return null;
+  }
+  if (kind === 'picture') return found;
+  if (found.video === 'prores') return { ...found, audio: 'pcm-s16', sampleRate: audioRate(clip) };
+  await ensureEncoder(list.audio[0]);
+  for (const sampleRate of [audioRate(clip), 48000]) {
+    const audio = await getFirstEncodableAudioCodec(list.audio, { numberOfChannels: clip.channels, sampleRate, bitrate: AUDIO_BITRATE });
+    if (audio) return { ...found, audio, sampleRate };
   }
   return null;
 }
@@ -79,13 +114,6 @@ async function audioSlices(clip, rate) {
   const { Clip } = await import('./clip.js');
   return audioSlices(Clip.fromAudioBuffer(await context.startRendering(), clip.name), rate);
 }
-
-// A timer would be throttled in a background tab; a message is not.
-const breathe = () => new Promise(done => {
-  const { port1, port2 } = new MessageChannel();
-  port1.onmessage = () => { port1.close(); done(); };
-  port2.postMessage(0);
-});
 
 /**
  * The canvas as RGBA. Pixels that are fully transparent come out black, and compression would smear that black
@@ -149,24 +177,72 @@ async function pictureTrack({ canvas, ctx, codec, video }) {
   };
 }
 
+const inFront = writable => ({ fastStart: writable ? false : 'in-memory' });
 const FORMATS = {
-  mp4: { type: 'video/mp4', make: writable => new Mp4OutputFormat({ fastStart: writable ? false : 'in-memory' }) },
+  mp4: { type: 'video/mp4', make: writable => new Mp4OutputFormat(inFront(writable)) },
   mov: { type: 'video/quicktime', make: () => new MovOutputFormat({ fastStart: false }) },
   webm: { type: 'video/webm', make: () => new WebMOutputFormat() },
+  mkv: { type: 'video/x-matroska', make: () => new MkvOutputFormat() },
+  gif: { type: 'image/gif' },
+  png: { type: 'image/png' },
+  mp3: { type: 'audio/mpeg', make: () => new Mp3OutputFormat() },
+  wav: { type: 'audio/wav', make: () => new WavOutputFormat() },
+  m4a: { type: 'audio/mp4', make: writable => new Mp4OutputFormat(inFront(writable)) },
+  flac: { type: 'audio/flac', make: () => new FlacOutputFormat() },
+  ogg: { type: 'audio/ogg', make: () => new OggOutputFormat() },
 };
 export const fileType = format => FORMATS[format].type;
 
-/**
- * @param writable  optional file stream; without it the video is returned as a Blob
- */
-export async function exportVideo({ clip, look, video, writable, signal, onProgress = () => {} }) {
-  const codecs = await findCodecs(video, clip);
-  if (!codecs) throw new Error('unsupported');
-  const { width, height } = frameSize(video);
-  const canvas = Object.assign(document.createElement('canvas'), { width, height });
-  const ctx = canvas.getContext('2d', video.alpha ? { willReadFrequently: true } : { alpha: false });
+const makeCanvas = (size, alpha) => {
+  const canvas = Object.assign(document.createElement('canvas'), size);
+  return { canvas, ctx: canvas.getContext('2d', alpha ? { willReadFrequently: true } : { alpha: false }) };
+};
 
-  // Cancelling closes the muxer's stream like a normal end. Turn that into an abort, or half a video would be kept.
+/** One moment as a PNG. */
+export async function exportStill({ clip, look, video, t }) {
+  const size = frameSize(video), { canvas, ctx } = makeCanvas(size, look.clear);
+  draw(ctx, size.width, size.height, clip, t, look);
+  return new Promise((done, failed) => { canvas.toBlob(blob => (blob ? done(blob) : failed(new Error('no picture'))), 'image/png'); });
+}
+
+async function exportGif({ clip, look, video, writable, signal, onProgress }) {
+  const { GIFEncoder, quantize, applyPalette } = await import('../vendor/gifenc.mjs');
+  const made = { ...video, format: 'gif' }, size = frameSize(made), fps = frameRate(made), { width, height } = size;
+  const canvas = Object.assign(document.createElement('canvas'), size), ctx = canvas.getContext('2d', { alpha: false, willReadFrequently: true });
+  const gif = GIFEncoder(), frames = Math.max(1, Math.ceil(Math.min(GIF_SECONDS, clip.duration) * fps));
+  for (let i = 0; i < frames; i++) {
+    signal?.throwIfAborted();
+    draw(ctx, width, height, clip, i / fps, look);
+    const { data } = ctx.getImageData(0, 0, width, height), palette = quantize(data, 256);
+    gif.writeFrame(applyPalette(data, palette), width, height, { palette, delay: 1000 / fps });
+    onProgress((i + 1) / frames, canvas); await breathe();
+  }
+  gif.finish();
+  const blob = new Blob([gif.bytesView()], { type: fileType('gif') });
+  if (!writable) return blob;
+  const file = writable.getWriter(), piece = 4 * 1024 * 1024;
+  for (let position = 0; position < blob.size; position += piece) {
+    await file.write({ type: 'write', position, data: new Uint8Array(await blob.slice(position, position + piece).arrayBuffer()) });
+  }
+  await file.close();
+  return null;
+}
+
+/**
+ * Write one file.
+ * @param kind      'both' for picture and sound, 'picture' or 'sound'
+ * @param format    one of VIDEO_FORMATS or SOUND_FORMATS
+ * @param writable  optional file stream; without it the file is returned as a Blob
+ */
+export async function exportFile({ kind, format, clip, look, video, writable, signal, onProgress = () => {} }) {
+  if (format === 'gif') {
+    try { return { blob: await exportGif({ clip, look, video, writable, signal, onProgress }) }; }
+    catch (error) { await writable?.abort().catch(() => {}); throw error; }
+  }
+  const codecs = await findCodecs(kind, format, video, clip);
+  if (!codecs) throw new Error('unsupported');
+
+  // Cancelling closes the muxer's stream like a normal end. Turn that into an abort, or half a file would be kept.
   const file = writable?.getWriter();
   let failed = false;
   const sink = file && new WritableStream({
@@ -175,28 +251,34 @@ export async function exportVideo({ clip, look, video, writable, signal, onProgr
     abort: reason => file.abort(reason),
   });
   const target = sink ? new StreamTarget(sink, { chunked: true, chunkSize: 4 * 1024 * 1024 }) : new BufferTarget();
-  const output = new Output({ format: FORMATS[video.format].make(writable), target });
-  const sound = new AudioBufferSource({ codec: codecs.audio, bitrate: AUDIO_BITRATE });
+  const output = new Output({ format: FORMATS[format].make(writable), target });
+  const size = frameSize(video), { canvas, ctx } = codecs.video ? makeCanvas(size, video.alpha) : {};
+  const sound = codecs.audio && new AudioBufferSource({ codec: codecs.audio, ...(/^(pcm|flac)/.test(codecs.audio) ? {} : { bitrate: AUDIO_BITRATE }) });
   let picture;
 
   try {
-    picture = await pictureTrack({ canvas, ctx, codec: codecs.video, video });
-    output.addVideoTrack(picture.source, { frameRate: video.fps });
-    output.addAudioTrack(sound);
-    const slice = await audioSlices(clip, codecs.sampleRate);
+    if (canvas) {
+      picture = await pictureTrack({ canvas, ctx, codec: codecs.video, video });
+      output.addVideoTrack(picture.source, { frameRate: video.fps });
+    }
+    if (sound) output.addAudioTrack(sound);
+    const slice = sound ? await audioSlices(clip, codecs.sampleRate) : () => null;
     await output.start();
-    const frames = Math.max(1, Math.ceil(clip.duration * video.fps));
+    const frames = canvas ? Math.max(1, Math.ceil(clip.duration * video.fps)) : 0;
     let nextSlice = 0, paused = performance.now();
-    for (let i = 0; i < frames; i++) {
+    const rest = async done => {
       signal?.throwIfAborted();
+      if (performance.now() - paused > 100) { onProgress(done, canvas); await breathe(); paused = performance.now(); }
+    };
+    for (let i = 0; i < frames; i++) {
       const t = i / video.fps;
       while (nextSlice * 0.5 <= t) { const part = slice(nextSlice++); if (part) await sound.add(part); }
-      draw(ctx, width, height, clip, t, look);
+      draw(ctx, canvas.width, canvas.height, clip, t, look);
       await picture.add(t);
-      if (performance.now() - paused > 100) { onProgress((i + 1) / frames, canvas); await breathe(); paused = performance.now(); }
+      await rest((i + 1) / frames);
     }
-    for (let part; (part = slice(nextSlice++));) await sound.add(part);
-    await picture.end();
+    for (let part; (part = slice(nextSlice++));) { await sound.add(part); await rest(canvas ? 1 : nextSlice * 0.5 / clip.duration); }
+    await picture?.end();
     signal?.throwIfAborted();
     await output.finalize();
     onProgress(1, canvas);
@@ -208,5 +290,5 @@ export async function exportVideo({ clip, look, video, writable, signal, onProgr
   } finally {
     await picture?.close();
   }
-  return { codecs, blob: writable ? null : new Blob([target.buffer], { type: fileType(video.format) }) };
+  return { codecs, blob: writable ? null : new Blob([target.buffer], { type: fileType(format) }) };
 }

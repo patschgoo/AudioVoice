@@ -1,6 +1,6 @@
 const { chromium } = require('playwright-core');
 const { serve } = require('./serve.js');
-const { OUT, assert, run, writeWav, probe, near, choose, exportTo, layoutProblems } = require('./flow.js');
+const { OUT, assert, run, writeWav, probe, near, choose, exportTo, layoutProblems, reveal, style } = require('./flow.js');
 
 (async () => {
   const mic = writeWav('mic.wav', { rate: 48000, channels: 1, from: 0 }), sync = writeWav('sync.wav');
@@ -26,7 +26,7 @@ const { OUT, assert, run, writeWav, probe, near, choose, exportTo, layoutProblem
     await page.click('#record');
     await page.waitForSelector('#live:not([hidden])');
     await page.waitForTimeout(1500);
-    await page.getByRole('button', { name: 'Ring' }).click();
+    await style(page, 'Ring');
     await page.screenshot({ path: `${OUT}/recording.png` });
     await page.waitForTimeout(1000);
     await page.click('#record');
@@ -45,8 +45,8 @@ const { OUT, assert, run, writeWav, probe, near, choose, exportTo, layoutProblem
     // File: a stereo 44.1 kHz recording, 1080p60. Sound and picture must start together.
     await page.setInputFiles('#file', sync);
     await page.waitForFunction(() => document.getElementById('source').textContent === 'sync');
-    await page.getByRole('button', { name: 'Scope' }).click();
-    await page.uncheck('#grid');
+    await style(page, 'Scope');
+    await reveal(page, '#grid'); await page.uncheck('#grid');
     await choose(page, ['1080p', '60 fps', 'MP4', 'Wide 16:9']);
     const video = await exportTo(page, 'sync.mp4'), info = probe(video);
     assert.equal(info.size, '1920x1080'); assert.equal(info.frames, 120); assert.equal(info.channels, 2);
@@ -124,7 +124,7 @@ const { OUT, assert, run, writeWav, probe, near, choose, exportTo, layoutProblem
     await page.waitForSelector('#live.view:not([hidden])');
     await page.waitForTimeout(1000);
     const picture = () => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(document.getElementById('screen').toDataURL())))));
-    await page.getByRole('button', { name: 'Voice bars' }).click();
+    await style(page, 'Voice bars');
     const first = await picture();
     await page.waitForTimeout(300);
     assert.notEqual(await picture(), first);
@@ -154,10 +154,10 @@ const { OUT, assert, run, writeWav, probe, near, choose, exportTo, layoutProblem
     const page = await open();
     // Every style draws something of its own, and splitting changes the picture where it is offered.
     const names = await page.locator('#styles button').allTextContents(), seen = new Set();
-    assert.equal(names.length, 26);
+    assert.equal(names.length, 44);
     const picture = () => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(document.getElementById('screen').toDataURL('image/jpeg', 0.5))))));
     for (const name of names) {
-      await page.getByRole('button', { name, exact: true }).click();
+      await style(page, name);
       const whole = await picture();
       seen.add(whole);
       if (await page.getByRole('radio', { name: '5 lines' }).isEnabled()) {
@@ -168,7 +168,7 @@ const { OUT, assert, run, writeWav, probe, near, choose, exportTo, layoutProblem
         await choose(page, ['Off']);
       }
     }
-    assert.equal(seen.size, 26);
+    assert.equal(seen.size, 44);
 
     // Full screen fills the window, hides its controls when idle, and Escape leaves it.
     await page.click('#full');
@@ -193,7 +193,7 @@ const { OUT, assert, run, writeWav, probe, near, choose, exportTo, layoutProblem
       for (let x = 0; x < c.width; x++) { edge = Math.max(edge, differs(x, 1), differs(x, c.height - 2)); middle = Math.max(middle, differs(x, c.height >> 1)); }
       done({ edge, middle, plain });
     }))));
-    await page.getByRole('button', { name: 'Tunnel' }).click();
+    await style(page, 'Tunnel');
     assert.ok((await corner()).edge > 40, 'Tunnel is cut off by the frame');
     for (const kind of ['Sides', 'Round']) {
       await choose(page, [kind]);
@@ -202,13 +202,13 @@ const { OUT, assert, run, writeWav, probe, near, choose, exportTo, layoutProblem
       assert.equal(plain[3], 255);
     }
     // No background: nothing is left outside the wave, on the screen and in the files.
-    await page.check('#clear');
+    await reveal(page, '#clear'); await page.check('#clear');
     assert.deepEqual((await corner()).plain, [0, 0, 0, 0]);
     assert.equal(await page.isDisabled('#grid'), true);
     await page.screenshot({ path: `${OUT}/clear.png` });
     await choose(page, ['None', '720p', '60 fps']);
-    await page.getByRole('button', { name: 'Scope' }).click();
-    await page.fill('#glow', '0');
+    await style(page, 'Scope');
+    await reveal(page, '#glow'); await page.fill('#glow', '0');
     await page.setInputFiles('#file', writeWav('one.wav', { channels: 1 }));
     await page.waitForFunction(() => document.getElementById('source').textContent === 'one');
     for (const [format, codec, sound, decoder] of [['MOV', 'prores', 'pcm_s16le', []], ['WebM', 'vp9', 'opus', ['-c:v', 'libvpx-vp9']]]) {
@@ -238,10 +238,136 @@ const { OUT, assert, run, writeWav, probe, near, choose, exportTo, layoutProblem
     }
   };
 
+  const open1 = async (name, seconds) => {
+    const page = await open();
+    await page.setInputFiles('#file', writeWav(`${name}.wav`, { seconds, from: 0, channels: 1 }));
+    await page.waitForFunction(name => document.getElementById('source').textContent === name, name);
+    return page;
+  };
+
+  const formats = async () => {
+    const page = await open1('formats', 1);
+    await choose(page, ['720p', '30 fps']);
+    // Every format, with the codecs it should hold. This Chromium has no AAC, so M4A is turned down with a reason.
+    for (const [format, video, audio] of [['MKV', 'h264', 'opus'], ['MP4', 'h264', 'opus'], ['GIF', 'gif', undefined]]) {
+      await choose(page, ['Together', format]);
+      const info = probe(await exportTo(page, `all.${format.toLowerCase()}`));
+      assert.deepEqual([info.video, info.audio], [video, audio], format); near(info.seconds, 1, 0.06, `${format} length`);
+      if (format === 'GIF') { assert.equal(info.size, '640x360'); assert.equal(info.frames, 20); }
+    }
+    await choose(page, ['MP4', 'Only sound']);
+    assert.equal(await page.isVisible('#videoBox'), false);
+    for (const [format, codec] of [['MP3', 'mp3'], ['WAV', 'pcm_s16le'], ['FLAC', 'flac'], ['OGG', 'opus']]) {
+      await choose(page, [format]);
+      const file = await exportTo(page, `all.${format.toLowerCase()}`), info = probe(file);
+      assert.equal(info.audio, codec); assert.equal(info.video, undefined); near(info.seconds, 1, 0.08, `${format} length`);
+      assert.match(run('ffmpeg', ['-i', file, '-af', 'volumedetect', '-f', 'null', '-']), /max_volume: -[4-8]\./, `${format} is as loud as the recording`);
+    }
+    await choose(page, ['Only picture']);
+    assert.equal(probe(await exportTo(page, 'silent.mp4')).audio, undefined);
+    // Apart: two files in one go.
+    await choose(page, ['Separate files', 'MP3']);
+    const [picture, sound] = await exportTo(page, 'apart.mp4');
+    assert.deepEqual([probe(picture).audio, probe(picture).video, probe(sound).audio, probe(sound).video], [undefined, 'h264', 'mp3', undefined]);
+    // A still picture.
+    await page.click('#still');
+    await page.waitForFunction(() => /\.png/.test(document.getElementById('resultText').textContent));
+  };
+
+  const places = async () => {
+    const page = await open1('places', 1);
+    // Two files go to a folder, and never over a file that is already there.
+    await choose(page, ['720p', '30 fps', 'Separate files', 'WAV']);
+    const names = () => page.evaluate(async () => { const out = []; for await (const [name, handle] of (await (await navigator.storage.getDirectory()).getDirectoryHandle('out', { create: true })).entries()) out.push(`${name} ${(await handle.getFile()).size > 1000}`); return out.sort(); });
+    await page.evaluate(() => { globalThis.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle('out', { create: true }); });
+    await page.waitForFunction(() => !document.getElementById('export').disabled);
+    for (let n = 1; n <= 2; n++) {
+      await page.click('#export');
+      await page.waitForFunction(n => document.getElementById('resultText').textContent.split('Saved').length === 3 && (n === 1 || /\(2\)/.test(document.getElementById('resultText').textContent)), n, { timeout: 30000 });
+    }
+    assert.deepEqual(await names(), ['places (2).wav true', 'places 720p (2).mp4 true', 'places 720p.mp4 true', 'places.wav true']);
+  };
+
+  const effects = async () => {
+    const page = await open();
+    const picture = () => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(document.getElementById('screen').toDataURL('image/jpeg', 0.5))))));
+    await style(page, 'Silk');
+    const plain = await picture(), seen = new Set([plain]);
+    await page.click('#tab-effects');
+    for (const box of ['#mixes', '#filters']) {
+      const chips = page.locator(`${box} button`), n = await chips.count();
+      for (let i = 1; i < n; i++) { await chips.nth(i).click(); seen.add(await picture()); }
+      await chips.nth(0).click();
+      assert.equal(await picture(), plain, `${box} can be undone`);
+    }
+    assert.equal(seen.size, 1 + 8 + 9);
+    for (const id of ['trails', 'depth', 'beat', 'spin', 'split', 'pixels', 'bloom', 'blur', 'cycle', 'scan', 'grain', 'vignette']) {
+      await page.fill(`#${id}`, '1');
+      assert.notEqual(await picture(), plain, id);
+      await page.fill(`#${id}`, '0');
+    }
+    for (const way of ['Sides', 'Four', 'Star']) {
+      await page.locator('#mirror').getByText(way, { exact: true }).click();
+      assert.notEqual(await picture(), plain, way);
+    }
+    await page.locator('#mixes button').first().click();
+    assert.equal(await picture(), plain);
+    // A background, a picture behind it and a title.
+    await page.click('#tab-colors');
+    for (const back of ['Fade', 'Glow']) { await choose(page, [back]); assert.notEqual(await picture(), plain, back); }
+    await page.locator('#back').getByText('Picture').click();
+    const before = await picture();
+    await page.setInputFiles('#photoFile', `${__dirname}/../www/icon.png`);
+    await page.waitForSelector('#dimRow:not([hidden])');
+    assert.notEqual(await picture(), before);
+    await page.fill('#title', 'My show');
+    await page.check('#progressBar');
+    await page.screenshot({ path: `${OUT}/effects.png` });
+    // All of it survives a reload, except the picture, which stays on the disk.
+    await page.reload();
+    assert.deepEqual(await page.evaluate(() => [document.getElementById('title').value, document.getElementById('progressBar').checked]), ['My show', true]);
+  };
+
+  const sounds = async () => {
+    const page = await open1('sounds', 1);
+    await choose(page, ['Only sound', 'WAV']);
+    const duration = () => page.evaluate(() => document.getElementById('time').textContent.split('/ ')[1]);
+    // How many waves a second the exported tone has.
+    const tone = async name => {
+      const file = await exportTo(page, `${name}.wav`), data = require('node:fs').readFileSync(file), from = data.indexOf('data') + 8, s = new Int16Array(data.buffer.slice(data.byteOffset + from, data.byteOffset + data.length - (data.length - from) % 2));
+      let waves = 0; const at = Math.round(s.length * 0.2), to = Math.round(s.length * 0.8);
+      for (let i = at; i < to; i++) if (s[i - 1] <= 0 && s[i] > 0) waves++;
+      return { hz: waves / (to - at) * 48000, seconds: s.length / 48000 };
+    };
+    near((await tone('plain')).hz, 220, 3, 'unchanged');
+    await page.click('#tab-sound');
+    await page.fill('#pitch', '12');
+    await page.waitForTimeout(300);
+    near((await tone('octave')).hz, 440, 6, 'an octave up');
+    await page.click('#tab-sound');
+    await page.getByRole('button', { name: 'Original' }).click();
+    await page.fill('#speed', '0.5');
+    await page.waitForFunction(() => document.getElementById('time').textContent.endsWith('0:02'));
+    const slow = await tone('slow');
+    near(slow.hz, 220, 4, 'slower, but as high'); near(slow.seconds, 2, 0.05, 'twice as long');
+    await page.click('#tab-sound');
+    for (const button of await page.locator('#voices button').all()) { await button.click(); await page.waitForTimeout(220); }
+    await page.getByRole('button', { name: 'Original' }).click();
+    await page.waitForFunction(() => document.getElementById('time').textContent.endsWith('0:01'));
+    assert.equal(await duration(), '0:01');
+    // Recording with a voice on keeps the plain recording underneath.
+    await page.getByRole('button', { name: 'Robot' }).click();
+    await page.click('#record'); await page.waitForSelector('#live:not([hidden])'); await page.waitForTimeout(900); await page.click('#record');
+    await page.waitForFunction(() => document.getElementById('source').textContent.startsWith('recording '));
+    await page.getByRole('button', { name: 'Original' }).click();
+    await page.waitForTimeout(300);
+    assert.ok((await tone('recorded')).hz > 200);
+  };
+
   const colors = async () => {
     const page = await open(), color = () => page.evaluate(() => JSON.parse(localStorage.getItem('audiovoice')).look.a);
     // The app's own color mixer: a swatch, the sliders, a typed code, and black without losing the hue.
-    await page.click('#colorA');
+    await reveal(page, '#colorA'); await page.click('#colorA');
     await page.click('#swatches [aria-label=Blue]');
     assert.equal(await color(), '#3d6bff');
     await page.fill('#brightness', '0');
@@ -274,17 +400,22 @@ const { OUT, assert, run, writeWav, probe, near, choose, exportTo, layoutProblem
       for (const [e, px] of sizes) e.style.fontSize = `${px * text}px`;
     }, text);
     const check = async what => assert.deepEqual(await layoutProblems(page), [], `${size}: ${what}`);
-    await check('start');
-    await page.click('#colorBg'); await check('color mixer');
+    for (const tab of ['colors', 'effects', 'sound', 'save', 'waves']) { await page.click(`#tab-${tab}`); await check(tab); }
+    await reveal(page, '#colorBg'); await page.click('#colorBg'); await check('color mixer');
     await page.click('#mixerDone');
     await page.check('#clear'); await choose(page, ['Round']); await check('no background');
+    await choose(page, ['Separate files']); await check('two files');
     await page.click('#watch'); await page.waitForSelector('#live:not([hidden])'); await check('live');
     await page.click('#full'); await page.waitForSelector('body.full', { state: 'attached' }); await check('full screen');
     await page.context().close();
   }));
 
-  await Promise.all([live(), file(), sizes(), disk(), watching(), looks(), clear(), colors()]);
-  await layouts();
+  // node tests/web.test.js formats effects: only these parts.
+  const parts = { live, file, sizes, disk, watching, looks, clear, colors, formats, effects, sounds, places, layouts };
+  const only = process.argv.slice(2);
+  for (const group of [['live', 'file', 'sizes', 'disk', 'watching', 'looks', 'clear', 'colors'], ['formats', 'effects', 'sounds', 'places'], ['layouts']]) {
+    await Promise.all(group.filter(name => !only.length || only.includes(name)).map(name => parts[name]().catch(e => { e.message = `${name}: ${e.message}`; throw e; })));
+  }
   assert.deepEqual(errors, []);
   await browser.close(); server.close();
   console.log('web: all passed');

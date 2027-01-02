@@ -2,7 +2,7 @@
 const { _android } = require('playwright-core');
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
-const { OUT, assert, writeWav, probe, choose, layoutProblems } = require('./flow.js');
+const { OUT, assert, writeWav, probe, choose, reveal, layoutProblems } = require('./flow.js');
 
 const PKG = 'io.github.patschgoo.audiovoice.test', FOLDER = '/sdcard/Movies/AudioVoice';
 const APK = process.env.APK || 'android/app/build/outputs/apk/debug/app-debug.apk';
@@ -33,7 +33,7 @@ setTimeout(() => { console.error('Gave up after 15 minutes'); process.exit(1); }
 (async () => {
   const wav = fs.readFileSync(writeWav('android.wav', { seconds: 0.5, from: 0 })).toString('base64');
   adb('install', '-r', APK);
-  adb('shell', 'rm', '-rf', FOLDER);
+  adb('shell', 'rm', '-rf', FOLDER, '/sdcard/Music/AudioVoice', '/sdcard/Pictures/AudioVoice');
   // Android explains full screen once with a dialog of its own, which would take the Back key.
   adb('shell', 'settings', 'put', 'secure', 'immersive_mode_confirmations', 'confirmed');
   // Large system text and a phone set to German, as a phone in use may well be.
@@ -47,14 +47,21 @@ setTimeout(() => { console.error('Gave up after 15 minutes'); process.exit(1); }
   await page.waitForSelector('#styles button');
   console.log(await page.evaluate(() => navigator.userAgent));
 
-  const exported = async name => {
-    await page.click('#export');
+  const made = async button => {
+    await reveal(page, button);
+    await page.waitForFunction(id => !document.querySelector(id).disabled, button, { timeout: 60000 });
+    await page.click(button);
     await page.waitForSelector('#result:not([hidden]), #notice:not([hidden])', { timeout: 300000 });
     assert.equal(await page.isVisible('#result'), true, await page.textContent('#notice'));
-    const text = await page.textContent('#resultText'), file = /^Saved to Movies\/AudioVoice as (.+)$/.exec(text)?.[1];
-    assert.ok(file, text);
-    adb('pull', `${FOLDER}/${file}`, `${OUT}/${name}`);
-    return probe(`${OUT}/${name}`);
+    const text = await page.textContent('#resultText'), files = [...text.matchAll(/Saved to (\w+\/AudioVoice) as (.+?\.\w+)(?=\. Saved|$)/g)].map(([, folder, file]) => `${folder}/${file}`);
+    assert.ok(files.length, text);
+    return files;
+  };
+  const pulled = (file, name) => { adb('pull', `/sdcard/${file}`, `${OUT}/${name}`); return probe(`${OUT}/${name}`); };
+  const exported = async name => {
+    const [file] = await made('#export');
+    assert.ok(file.startsWith('Movies/'), file);
+    return pulled(file, name);
   };
 
   // An emulator draws and encodes without a graphics chip, so give it the lightest picture.
@@ -111,6 +118,30 @@ setTimeout(() => { console.error('Gave up after 15 minutes'); process.exit(1); }
   }
   await page.evaluate(() => document.getElementById('clear').click());
 
+  // Every kind of file lands in its own folder, with the right ending.
+  await choose(page, ['Only sound']);
+  for (const [format, codec] of [['MP3', 'mp3'], ['WAV', 'pcm_s16le'], ['M4A', 'aac'], ['FLAC', 'flac'], ['OGG', 'opus']]) {
+    await choose(page, [format]);
+    await wait(500);
+    const end = format.toLowerCase(), [file] = await made('#export');
+    assert.match(file, new RegExp(`^Music/AudioVoice/tone( \\(\\d+\\))?\\.${end}$`));
+    assert.equal(pulled(file, `android.${end}`).audio, codec);
+  }
+  await choose(page, ['Separate files', 'MP3', 'MKV']);
+  await wait(500);
+  const two = await made('#export');
+  assert.match(two.join(), /^Movies\/AudioVoice\/tone 720p.*\.mkv,Music\/AudioVoice\/tone.*\.mp3$/);
+  assert.equal(pulled(two[0], 'android-silent.mkv').audio, undefined);
+  await choose(page, ['Together', 'GIF']);
+  await wait(500);
+  const [gif] = await made('#export');
+  assert.match(gif, /^Pictures\/AudioVoice\/tone.*\.gif$/);
+  assert.equal(pulled(gif, 'android.gif').video, 'gif');
+  const [still] = await made('#still');
+  assert.match(still, /^Pictures\/AudioVoice\/tone.*\.png$/);
+  assert.equal(pulled(still, 'android.png').size, '1280x720');
+  await choose(page, ['MP4']);
+
   // Cancel leaves nothing behind in the gallery.
   const before = adb('shell', 'ls', '-A', FOLDER);
   await choose(page, ['4K']);
@@ -130,15 +161,21 @@ setTimeout(() => { console.error('Gave up after 15 minutes'); process.exit(1); }
 
   // Nothing is cut off, upright or sideways.
   console.log(await page.evaluate(() => `${innerWidth} x ${innerHeight}, ${navigator.language}, body text ${getComputedStyle(document.getElementById('source')).fontSize}`));
+  const tabs = async () => {
+    for (const tab of ['effects', 'sound', 'save', 'waves', 'colors']) {
+      await page.evaluate(tab => document.getElementById(`tab-${tab}`).click(), tab);
+      assert.deepEqual(await layoutProblems(page), [], tab);
+    }
+  };
   await page.evaluate(() => document.getElementById('colorA').click());
-  assert.deepEqual(await layoutProblems(page), []);
+  await tabs();
   shot('android-upright');
   adb('shell', 'settings', 'put', 'system', 'accelerometer_rotation', '0');
   adb('shell', 'settings', 'put', 'system', 'user_rotation', '1');
   await page.waitForFunction(() => innerWidth > innerHeight);
   await wait(1500);
   console.log(await page.evaluate(() => `${innerWidth} x ${innerHeight}`));
-  assert.deepEqual(await layoutProblems(page), []);
+  await tabs();
   shot('android-sideways');
   adb('shell', 'settings', 'put', 'system', 'user_rotation', '0');
   await page.waitForFunction(() => innerWidth < innerHeight);

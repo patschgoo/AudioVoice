@@ -25,13 +25,13 @@ import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 
 /**
- * What the page cannot do by itself: keep the screen on, hide the system bars, share, and write one video at a
- * time into Movies/AudioVoice, piece by piece, so its size is not limited by memory.
+ * What the page cannot do by itself: keep the screen on, hide the system bars, share, and write one file at a
+ * time into AudioVoice under Movies, Music or Pictures, piece by piece, so its size is not limited by memory.
  */
 @CapacitorPlugin(name = "Phone")
 public class PhonePlugin extends Plugin {
 
-    private static final String FOLDER = Environment.DIRECTORY_MOVIES + "/AudioVoice";
+    private String folder;
 
     private volatile boolean fullScreen;
     private Uri uri;
@@ -42,21 +42,25 @@ public class PhonePlugin extends Plugin {
     public void create(PluginCall call) {
         try {
             discardOpen();
+            String type = call.getString("type", "video/mp4"), name = call.getString("name", "video.mp4"), volume = MediaStore.VOLUME_EXTERNAL_PRIMARY;
+            boolean sound = type.startsWith("audio/"), picture = type.startsWith("image/");
+            folder = (sound ? Environment.DIRECTORY_MUSIC : picture ? Environment.DIRECTORY_PICTURES : Environment.DIRECTORY_MOVIES) + "/AudioVoice";
             ContentValues values = new ContentValues();
-            values.put(MediaStore.Video.Media.DISPLAY_NAME, call.getString("name", "video.mp4"));
-            values.put(MediaStore.Video.Media.MIME_TYPE, call.getString("type", "video/mp4"));
-            values.put(MediaStore.Video.Media.RELATIVE_PATH, FOLDER);
-            values.put(MediaStore.Video.Media.IS_PENDING, 1);
-            uri = resolver().insert(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values);
-            if (uri == null) throw new IOException("The gallery refused a new video");
+            values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+            values.put(MediaStore.MediaColumns.MIME_TYPE, type);
+            values.put(MediaStore.MediaColumns.RELATIVE_PATH, folder);
+            values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+            uri = resolver().insert(sound ? MediaStore.Audio.Media.getContentUri(volume)
+                : picture ? MediaStore.Images.Media.getContentUri(volume) : MediaStore.Video.Media.getContentUri(volume), values);
+            if (uri == null) throw new IOException("The gallery refused a new file");
             descriptor = resolver().openFileDescriptor(uri, "rw");
-            if (descriptor == null) throw new IOException("The new video could not be opened");
+            if (descriptor == null) throw new IOException("The new file could not be opened");
             channel = new FileOutputStream(descriptor.getFileDescriptor()).getChannel();
 
             JSObject result = new JSObject();
             result.put("uri", uri.toString());
-            result.put("name", displayName(call.getString("name", "video.mp4")));
-            result.put("folder", FOLDER);
+            result.put("name", displayName(name));
+            result.put("folder", folder);
             call.resolve(result);
         } catch (Exception e) {
             discardOpen();
@@ -67,7 +71,7 @@ public class PhonePlugin extends Plugin {
     @PluginMethod
     public void write(PluginCall call) {
         try {
-            if (channel == null) throw new IOException("No video is open");
+            if (channel == null) throw new IOException("No file is open");
             // JavaScript numbers may arrive as Integer, Long or Double.
             long position = ((Number) call.getData().get("position")).longValue();
             ByteBuffer data = ByteBuffer.wrap(Base64.decode(call.getString("data", ""), Base64.NO_WRAP));
@@ -81,10 +85,10 @@ public class PhonePlugin extends Plugin {
     @PluginMethod
     public void finish(PluginCall call) {
         try {
-            if (channel == null) throw new IOException("No video is open");
+            if (channel == null) throw new IOException("No file is open");
             closeOpen();
             ContentValues values = new ContentValues();
-            values.put(MediaStore.Video.Media.IS_PENDING, 0);
+            values.put(MediaStore.MediaColumns.IS_PENDING, 0);
             resolver().update(uri, values, null, null);
             uri = null;
             call.resolve();
@@ -160,7 +164,7 @@ public class PhonePlugin extends Plugin {
 
     /** Android adds a number when the name is taken. */
     private String displayName(String fallback) {
-        try (Cursor c = resolver().query(uri, new String[] { MediaStore.Video.Media.DISPLAY_NAME }, null, null, null)) {
+        try (Cursor c = resolver().query(uri, new String[] { MediaStore.MediaColumns.DISPLAY_NAME }, null, null, null)) {
             return c != null && c.moveToFirst() ? c.getString(0) : fallback;
         }
     }

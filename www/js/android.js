@@ -19,8 +19,8 @@ function base64(bytes) {
   return btoa(text);
 }
 
-/** A new video in the phone's gallery that is written while it is being made. It stays hidden until it is complete. */
-export async function createVideo(name, type) {
+/** A new video, sound or picture on the phone that is written while it is being made. It stays hidden until it is complete. */
+export async function createFile(name, type) {
   const file = await call('create', { name, type }), piece = 768 * 1024;
   return {
     ...file,
@@ -34,4 +34,4 @@ export async function createVideo(name, type) {
   };
 }
 
-export const shareVideo = ({ uri, type }) => call('share', { uri, type });
+export const shareFile = ({ uri, type }) => call('share', { uri, type });

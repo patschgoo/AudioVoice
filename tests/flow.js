@@ -24,19 +24,39 @@ function probe(file) {
   if (seen.stderr) console.log(`ffprobe on ${path.basename(file)}: ${seen.stderr}`);
   const { streams, format } = JSON.parse(seen.stdout);
   const v = streams.find(s => s.codec_type === 'video'), a = streams.find(s => s.codec_type === 'audio');
-  const info = { video: v.codec_name, size: `${v.width}x${v.height}`, frames: +v.nb_read_packets, audio: a.codec_name, channels: a.channels, seconds: +format.duration, bytes: +format.size };
+  const info = { ...(v && { video: v.codec_name, size: `${v.width}x${v.height}`, frames: +v.nb_read_packets }), ...(a && { audio: a.codec_name, channels: a.channels }), seconds: +format.duration, bytes: +format.size };
   console.log(path.basename(file), JSON.stringify(info));
   run('ffmpeg', ['-v', 'error', '-xerror', '-i', file, '-f', 'null', '-']); // every frame must decode
   return info;
 }
 const near = (x, y, by, what) => assert.ok(Math.abs(x - y) <= by, `${what}: ${x}, expected ${y}`);
 
-const choose = async (page, options) => { for (const name of options) await page.getByRole('radio', { name, exact: true }).click(); };
+/** Bring the tab with this control to the front. */
+const reveal = (page, selector) => page.evaluate(selector => {
+  const tab = document.querySelector(selector).closest('[role=tabpanel]');
+  if (tab?.hidden) document.getElementById(tab.getAttribute('aria-labelledby')).click();
+}, selector);
+/** Pick options by their text, wherever they are. Of two with the same text, the one that is in use counts. */
+const choose = async (page, options) => {
+  for (const name of options) {
+    const missing = await page.evaluate(name => {
+      const button = [...document.querySelectorAll('[role=radio]')].find(b => b.textContent === name && !b.parentElement.hidden && !b.disabled);
+      if (!button) return true;
+      const tab = button.closest('[role=tabpanel]');
+      if (tab.hidden) document.getElementById(tab.getAttribute('aria-labelledby')).click();
+    }, name);
+    assert.ok(!missing, `no option ${name}`);
+    await page.getByRole('radio', { name, exact: true }).first().click();
+  }
+};
+const style = async (page, name) => { await reveal(page, '#styles'); await page.locator('#styles').getByRole('button', { name, exact: true }).click(); };
 
 /** Export with the current settings and fetch the file that Save would hand over. */
 async function exportTo(page, name) {
-  await page.evaluate(() => { delete globalThis.showSaveFilePicker; globalThis.showSaveFilePicker = undefined; });
+  await page.evaluate(() => { delete globalThis.showSaveFilePicker; globalThis.showSaveFilePicker = undefined; globalThis.showDirectoryPicker = undefined; });
   const started = Date.now();
+  await reveal(page, '#export');
+  await page.waitForFunction(() => !document.getElementById('export').disabled, null, { timeout: 20000 });
   await page.click('#export');
   await page.waitForSelector('#result:not([hidden]), #notice:not([hidden])', { timeout: 300000 });
   assert.equal(await page.isVisible('#result'), true, await page.textContent('#notice'));
@@ -45,13 +65,17 @@ async function exportTo(page, name) {
     URL.createObjectURL = blob => { globalThis.savedBlob = blob; return kept.call(URL, new Blob([])); };
     HTMLAnchorElement.prototype.click = () => {};
   });
-  await page.click('#save');
+  const files = [], buttons = page.locator('#resultButtons button');
+  for (let i = 0; i < await buttons.count(); i++) {
+    await buttons.nth(i).click();
+    const data = await page.evaluate(() => new Promise(done => { const r = new FileReader(); r.onload = () => done(r.result.split(',')[1]); r.readAsDataURL(savedBlob); }));
+    const file = path.join(OUT, i ? name.replace(/\.\w+$/, '.second') : name);
+    fs.writeFileSync(file, Buffer.from(data, 'base64'));
+    files.push(file);
+  }
   await page.evaluate(() => { URL.createObjectURL = kept; }); // the encoders start their workers with it
-  const data = await page.evaluate(() => new Promise(done => { const r = new FileReader(); r.onload = () => done(r.result.split(',')[1]); r.readAsDataURL(savedBlob); }));
-  const file = path.join(OUT, name);
-  fs.writeFileSync(file, Buffer.from(data, 'base64'));
   console.log(`exported ${name} in ${((Date.now() - started) / 1000).toFixed(1)} s`);
-  return file;
+  return files.length > 1 ? files : files[0];
 }
 
 /** Text that is cut off, controls outside the page or too small to hit, and system dialogs the app cannot lay out. */
@@ -61,7 +85,7 @@ const layoutProblems = page => page.evaluate(() => {
   if (document.querySelector('input[type=color]')) found.push('uses the color dialog of the system');
   if (innerWidth < 1000 && !document.body.classList.contains('full')) {
     const stage = document.querySelector('.stage'), box = stage.getBoundingClientRect();
-    if (getComputedStyle(stage).position === 'sticky' && innerHeight - box.height < 150) found.push(`only ${Math.round(innerHeight - box.height)} px left for the controls`);
+    if (getComputedStyle(stage).position === 'sticky' && innerHeight - box.height < 190) found.push(`only ${Math.round(innerHeight - box.height)} px left for the controls`);
   }
   for (const e of document.querySelectorAll('button, p, h1, h3, legend, label, output')) {
     if (!e.offsetParent) continue;
@@ -73,4 +97,4 @@ const layoutProblems = page => page.evaluate(() => {
   return found;
 });
 
-module.exports = { layoutProblems, OUT, assert, run, writeWav, probe, near, choose, exportTo };
+module.exports = { reveal, style, layoutProblems, OUT, assert, run, writeWav, probe, near, choose, exportTo };

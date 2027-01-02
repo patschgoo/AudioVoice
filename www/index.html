@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>AudioVoice</title>
-<meta name="claude:search" content="Audio oscilloscope and voice visualizer. Show the microphone live, record your voice or open an audio file, watch it in 26 styles such as scope trace, ring, voice bars, spectrum and ridgeline, split it into frequency lines, go full screen, soften the edges or leave the background out, and export a video with sound from 720p to 4K. Looks like a bench oscilloscope with a dark screen in a grey housing. Also known as an audiogram or waveform video maker.">
+<meta name="claude:search" content="Audio oscilloscope and voice visualizer. Show the microphone live, record your voice or open an audio file, watch it in 44 wave styles, add picture effects, color filters, a title and sound effects such as deep voice, robot or echo, and export video, sound or both in many formats. Looks like a bench oscilloscope with a dark screen in a grey housing. Also known as an audiogram or waveform video maker.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="icon.png">
 <link rel="stylesheet" href="app.css">
@@ -37,73 +37,144 @@
   </section>
 
   <aside class="panel" aria-label="Controls">
-    <fieldset>
-      <legend>Style</legend>
-      <div id="styles"></div>
-    </fieldset>
-    <fieldset>
-      <legend>Split by pitch</legend>
-      <div class="seg" id="lines" role="radiogroup" aria-label="Number of lines"></div>
-      <div class="seg" id="arrange" role="radiogroup" aria-label="Arrangement"></div>
-      <label class="check"><input type="checkbox" id="rainbow"> A color for each line</label>
-      <p class="fine" id="linesNote"></p>
-    </fieldset>
-    <fieldset>
-      <legend>Colors</legend>
-      <div class="palettes" id="palettes"></div>
-      <div class="pickers">
-        <button id="colorA" aria-expanded="false" aria-controls="mixer"><i></i>Trace</button>
-        <button id="colorB" aria-expanded="false" aria-controls="mixer"><i></i>Accent</button>
-        <button id="colorBg" aria-expanded="false" aria-controls="mixer"><i></i>Background</button>
-      </div>
-      <div class="mixer" id="mixer" role="group" hidden>
-        <div class="swatches" id="swatches"></div>
-        <label class="knob">Color <input type="range" id="hue" min="0" max="360" step="1"></label>
-        <label class="knob">Strength <input type="range" id="saturation" min="0" max="100" step="1"></label>
-        <label class="knob">Brightness <input type="range" id="brightness" min="0" max="100" step="1"></label>
-        <div class="hex"><label for="hex">Code</label><input id="hex" maxlength="7" spellcheck="false" autocomplete="off" autocapitalize="off"><button id="mixerDone">Done</button></div>
-      </div>
-    </fieldset>
-    <fieldset>
-      <legend>Background</legend>
-      <label class="check"><input type="checkbox" id="clear"> No background, only the wave</label>
-      <p class="fine tight" id="clearNote" hidden>The checkerboard is see-through. Lay the exported video over another one in your editor.</p>
-      <p class="sub" id="fadeLabel">Soft edges</p>
-      <div class="seg" id="fade" role="radiogroup" aria-labelledby="fadeLabel"></div>
-      <label class="knob" id="fadeRow">Softness <input type="range" id="fadeSize" min="0.05" max="1" step="0.01"></label>
-    </fieldset>
-    <fieldset>
-      <legend>Look</legend>
-      <label class="knob">Sensitivity <input type="range" id="gain" min="0.3" max="3" step="0.05"></label>
-      <label class="knob">Time window <input type="range" id="window" min="10" max="120" step="1"></label>
-      <label class="knob">Thickness <input type="range" id="thickness" min="0.4" max="4" step="0.1"></label>
-      <label class="knob">Glow <input type="range" id="glow" min="0" max="2" step="0.05"></label>
-      <label class="check"><input type="checkbox" id="grid"> Show scope grid</label>
-      <label class="mic" id="micRow" hidden>Microphone <select id="mic"></select></label>
-    </fieldset>
-    <fieldset>
-      <legend>Video</legend>
-      <div class="seg" id="shape" role="radiogroup" aria-label="Shape"></div>
-      <div class="seg" id="quality" role="radiogroup" aria-label="Quality"></div>
-      <div class="pair">
+    <div class="tabs" id="tabs" role="tablist">
+      <button role="tab" id="tab-waves" aria-controls="waves">Waves</button>
+      <button role="tab" id="tab-colors" aria-controls="colors">Colors</button>
+      <button role="tab" id="tab-effects" aria-controls="effects">Effects</button>
+      <button role="tab" id="tab-sound" aria-controls="sound">Sound</button>
+      <button role="tab" id="tab-save" aria-controls="save">Export</button>
+    </div>
+
+    <div id="waves" role="tabpanel" aria-labelledby="tab-waves">
+      <fieldset>
+        <legend>Style</legend>
+        <div id="styles"></div>
+      </fieldset>
+      <fieldset>
+        <legend>Shape</legend>
+        <label class="knob">Sensitivity <input type="range" id="gain" min="0.3" max="3" step="0.05"></label>
+        <label class="knob">Time window <input type="range" id="window" min="10" max="120" step="1"></label>
+        <label class="knob">Thickness <input type="range" id="thickness" min="0.4" max="4" step="0.1"></label>
+        <label class="knob">Glow <input type="range" id="glow" min="0" max="2" step="0.05"></label>
+        <label class="check"><input type="checkbox" id="grid"> Show scope grid</label>
+      </fieldset>
+      <fieldset>
+        <legend>Split by pitch</legend>
+        <div class="seg" id="lines" role="radiogroup" aria-label="Number of lines"></div>
+        <div class="seg" id="arrange" role="radiogroup" aria-label="Arrangement"></div>
+        <label class="check"><input type="checkbox" id="rainbow"> A color for each line</label>
+        <p class="fine" id="linesNote"></p>
+      </fieldset>
+    </div>
+
+    <div id="colors" role="tabpanel" aria-labelledby="tab-colors">
+      <fieldset>
+        <legend>Colors</legend>
+        <div class="palettes" id="palettes"></div>
+        <div class="pickers">
+          <button id="colorA" aria-expanded="false" aria-controls="mixer"><i></i>Trace</button>
+          <button id="colorB" aria-expanded="false" aria-controls="mixer"><i></i>Accent</button>
+          <button id="colorBg" aria-expanded="false" aria-controls="mixer"><i></i>Background</button>
+        </div>
+        <div class="mixer" id="mixer" role="group" hidden>
+          <div class="swatches" id="swatches"></div>
+          <label class="knob">Color <input type="range" id="hue" min="0" max="360" step="1"></label>
+          <label class="knob">Strength <input type="range" id="saturation" min="0" max="100" step="1"></label>
+          <label class="knob">Brightness <input type="range" id="brightness" min="0" max="100" step="1"></label>
+          <div class="hex"><label for="hex">Code</label><input id="hex" maxlength="7" spellcheck="false" autocomplete="off" autocapitalize="off"><button id="mixerDone">Done</button></div>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Background</legend>
+        <label class="check"><input type="checkbox" id="clear"> No background, only the wave</label>
+        <p class="fine tight" id="clearNote" hidden>The checkerboard is see-through. Lay the exported video over another one in your editor.</p>
+        <div id="backBox">
+          <div class="seg" id="back" role="radiogroup" aria-label="Kind of background"></div>
+          <div id="photoBox" hidden>
+            <button id="photo" class="wide">Choose a picture</button>
+            <input id="photoFile" type="file" accept="image/*" hidden>
+            <label class="knob" id="dimRow">Darken <input type="range" id="dim" min="0" max="0.9" step="0.01"></label>
+          </div>
+        </div>
+        <p class="sub" id="fadeLabel">Soft edges</p>
+        <div class="seg" id="fade" role="radiogroup" aria-labelledby="fadeLabel"></div>
+        <label class="knob" id="fadeRow">Softness <input type="range" id="fadeSize" min="0.05" max="1" step="0.01"></label>
+      </fieldset>
+      <fieldset>
+        <legend>Title</legend>
+        <input id="title" class="text" maxlength="80" placeholder="Text on the picture" aria-label="Text on the picture" autocomplete="off">
+        <div class="seg" id="titlePlace" role="radiogroup" aria-label="Place of the title"></div>
+        <label class="check"><input type="checkbox" id="progressBar"> Show a progress bar</label>
+      </fieldset>
+    </div>
+
+    <div id="effects" role="tabpanel" aria-labelledby="tab-effects">
+      <fieldset>
+        <legend>Effects</legend>
+        <div class="chips" id="mixes" role="group" aria-label="Ready-made effects"></div>
+      </fieldset>
+      <fieldset>
+        <legend>Color filter</legend>
+        <div class="chips" id="filters" role="group" aria-label="Color filter"></div>
+      </fieldset>
+      <fieldset>
+        <legend>Your own mix</legend>
+        <p class="sub" id="mirrorLabel">Mirror</p>
+        <div class="seg" id="mirror" role="radiogroup" aria-labelledby="mirrorLabel"></div>
+        <div id="fxKnobs"></div>
+      </fieldset>
+    </div>
+
+    <div id="sound" role="tabpanel" aria-labelledby="tab-sound">
+      <fieldset>
+        <legend>Voice</legend>
+        <div class="chips" id="voices" role="group" aria-label="Ready-made voices"></div>
+        <p class="fine" id="soundNote" role="status"></p>
+      </fieldset>
+      <fieldset>
+        <legend>Your own sound</legend>
+        <div id="soundKnobs"></div>
+        <label class="check"><input type="checkbox" id="reverse"> Play backwards</label>
+      </fieldset>
+      <fieldset id="micRow" hidden>
+        <legend>Microphone</legend>
+        <select id="mic" aria-label="Microphone"></select>
+      </fieldset>
+    </div>
+
+    <div id="save" role="tabpanel" aria-labelledby="tab-save">
+      <fieldset>
+        <legend>What to export</legend>
+        <div class="seg two" id="parts" role="radiogroup" aria-label="What to export"></div>
+      </fieldset>
+      <fieldset id="videoBox">
+        <legend>Video</legend>
+        <div class="seg" id="format" role="radiogroup" aria-label="Video format"></div>
+        <div class="seg" id="clearFormat" role="radiogroup" aria-label="Video format" hidden></div>
+        <div class="seg" id="shape" role="radiogroup" aria-label="Shape"></div>
+        <div class="seg" id="quality" role="radiogroup" aria-label="Quality"></div>
         <div class="seg" id="fps" role="radiogroup" aria-label="Frame rate"></div>
-        <div class="seg" id="format" role="radiogroup" aria-label="File type"></div>
-        <div class="seg" id="clearFormat" role="radiogroup" aria-label="File type" hidden></div>
-      </div>
-      <button id="export" class="export">Export video</button>
-      <p id="estimate" class="fine"></p>
-      <p id="formatNote" class="fine" hidden></p>
-      <div id="progress" class="progress" hidden>
-        <progress id="bar" max="1" value="0"></progress>
-        <span id="percent" role="status"></span>
-        <button id="cancel">Cancel</button>
-      </div>
-      <div id="result" class="result" hidden>
-        <p id="resultText" role="status"></p>
-        <button id="save" class="export">Save video</button>
-        <button id="share" class="export" hidden>Share video</button>
-      </div>
-    </fieldset>
+      </fieldset>
+      <fieldset id="audioBox">
+        <legend>Sound</legend>
+        <div class="seg" id="audio" role="radiogroup" aria-label="Sound format"></div>
+      </fieldset>
+      <fieldset>
+        <button id="export" class="export">Export</button>
+        <p id="estimate" class="fine"></p>
+        <p id="formatNote" class="fine" hidden></p>
+        <div id="progress" class="progress" hidden>
+          <progress id="bar" max="1" value="0"></progress>
+          <span id="percent" role="status"></span>
+          <button id="cancel">Cancel</button>
+        </div>
+        <div id="result" class="result" hidden>
+          <p id="resultText" role="status"></p>
+          <div id="resultButtons"></div>
+        </div>
+        <button id="still" class="wide">Save this moment as a picture (PNG)</button>
+      </fieldset>
+    </div>
   </aside>
 </main>
 <script type="module" src="js/app.js"></script>
