@@ -4,7 +4,8 @@ import { colorMixer } from './mixer.js';
 import { PALETTES, isLight } from './palettes.js';
 import { listen, decode } from './mic.js';
 import { NO_EFFECTS, EFFECT_MIXES, FILTERS, MIRRORS, sameEffects } from './effects.js';
-import { PLAIN, VOICES, SoundChain, applySound, isPlain, sameSound } from './sound.js';
+import { PLAIN, VOICES, VOICE_KEYS, CLEANUPS, CLEAN_KEYS, LOWEST, SoundChain, applySound, isPlain, sameVoice, sameCleanup } from './sound.js';
+import { drawMeter, normalVoice } from './meter.js';
 import { isAndroidApp, keepAwake, hideSystemBars, createFile, shareFile } from './android.js';
 import { QUALITIES, SHAPES, VIDEO_FORMATS, SOUND_FORMATS, CODEC_NAMES, GIF_SECONDS, frameSize, frameRate, estimateBytes, findCodecs, fileType, exportFile, exportStill } from './export.js';
 
@@ -83,9 +84,12 @@ resize.observe($('bezel')); resize.observe($('overview'));
 // Upright on a phone the tabs stay in view right below the picture.
 new ResizeObserver(([{ target }]) => document.body.style.setProperty('--stage', `${target.offsetHeight}px`)).observe(document.querySelector('.stage'));
 
+/** The sound as it came in, which grows while the microphone is open. */
+const heard = () => listening?.raw ?? clip;
+
 function drawOverview() {
   const canvas = $('overview'), ctx = canvas.getContext('2d'), { width: w, height: h } = canvas;
-  const style = getComputedStyle(document.body), level = clip.level(!!listening), bars = Math.max(1, Math.floor(w / (4 * (devicePixelRatio || 1))));
+  const clip = heard(), style = getComputedStyle(document.body), level = clip.level(!!listening), bars = Math.max(1, Math.floor(w / (4 * (devicePixelRatio || 1))));
   const done = listening ? 1 : position / (clip.duration || 1);
   ctx.clearRect(0, 0, w, h);
   for (let i = 0; i < bars; i++) {
@@ -113,7 +117,7 @@ function tick() {
   if (!dirty && !playing && !listening) return;
   dirty = false;
   draw(screenCtx, screen.width, screen.height, clip, position, look, !!listening);
-  drawOverview();
+  drawOverview(); showMeter();
   $('seek').value = position / (clip.duration || 1);
   $('time').textContent = listening ? (listening.live ? 'Live' : clock(position)) : `${clock(position)} / ${clock(clip.duration)}`;
 }
@@ -197,7 +201,7 @@ async function startListening(live) {
   stopPlaying(); notice(); starting = true; refresh();
   try {
     const change = rate => { const chain = new SoundChain(rate, 1); return blocks => chain.process(blocks, sound); };
-    const session = await listen($('mic').value, live, live || !isPlain(sound) ? change : undefined);
+    const session = await listen($('mic').value, live, change);
     applying?.abort();
     session.before = { clip: raw, isSample, share: position / (clip.duration || 1) };
     listening = session; clip = session.clip; isSample = false; results = [];
@@ -365,6 +369,7 @@ function openTab(tab, focus) {
     each.setAttribute('aria-selected', on); each.tabIndex = on ? 0 : -1;
     $(each.getAttribute('aria-controls')).hidden = !on;
   }
+  dirty = true;
   if (focus) tab.focus();
   const panel = document.querySelector('.panel');
   panel.scrollTop = 0;
@@ -415,17 +420,35 @@ function soundChanged() {
   if (listening) return; // the microphone takes the new settings by itself
   clearTimeout(soundTimer); soundTimer = setTimeout(hear, 120);
 }
-const markVoices = chips('voices', VOICES, voice => sameSound(voice, sound), voice => { for (const key in PLAIN) sound[key] = voice[key]; soundChanged(); });
+const markVoices = chips('voices', VOICES, voice => sameVoice(voice, sound), voice => { for (const key of VOICE_KEYS) sound[key] = voice[key]; soundChanged(); });
+const markCleanups = chips('cleanups', CLEANUPS, way => sameCleanup(way, sound), way => { for (const key of CLEAN_KEYS) sound[key] = way[key]; soundChanged(); });
+const markClean = knobs('cleanKnobs', [['lift', 'Raise quiet'], ['pop', 'Pop filter'], ['hiss', 'Sharp S'], ['rumble', 'Less rumble']], sound, soundChanged);
 const markSound = knobs('soundKnobs', [
   ['pitch', 'Pitch', -12, 12, 1], ['speed', 'Speed', 0.5, 2, 0.05], ['bass', 'Bass', -24, 12, 1], ['treble', 'Treble', -24, 12, 1], ['echo', 'Echo'], ['room', 'Room'],
-  ['robot', 'Robot'], ['phone', 'Phone'], ['drive', 'Distortion'], ['chorus', 'Chorus'], ['tremolo', 'Tremble'], ['even', 'Even loudness'], ['gate', 'Less noise'],
+  ['robot', 'Robot'], ['phone', 'Phone'], ['drive', 'Distortion'], ['chorus', 'Chorus'], ['tremolo', 'Tremble'], ['even', 'Even loudness'],
 ], sound, soundChanged);
 function showSound() {
-  markVoices(); markSound(); $('reverse').checked = sound.reverse;
+  markVoices(); markSound(); markCleanups(); markClean(); $('floor').value = sound.floor; $('reverse').checked = sound.reverse;
   $('soundNote').textContent = listening?.live ? 'Live view shows these effects. Speed and backwards need a recording.'
     : listening ? 'Your recording stays untouched. Changes are heard once you press Stop.'
     : isPlain(sound) ? 'Press play to hear a voice. Your recording itself stays untouched.' : 'Heard when you play, and in everything you export. Your recording itself stays untouched.';
 }
+/** The sensitivity bar. It reads the sound before any effects, so it stays still when they change. */
+function showMeter() {
+  if ($('sound').hidden) return;
+  const source = listening?.raw ?? raw, { peaks } = source, at = (sound.reverse && !listening ? clip.duration - position : position) * (listening ? 1 : sound.speed);
+  const level = listening ? Math.max(peaks.at(-1) ?? 0, source.blockPeak) : peaks[Math.min(peaks.length - 1, Math.floor(at * 20))] ?? 0;
+  const range = normalVoice(source, !!listening), { floor } = sound, db = v => `${Math.round(v)} dB`.replace('-', '−');
+  drawMeter($('meter'), { level, range, floor });
+  const what = range ? `Your normal voice is the blue field, ${db(range.low)} to ${db(range.high)}.`.replace('Your', isSample ? 'The sample' : 'Your').replace('sample normal', 'sample')
+    : listening ? 'Talk for a few seconds, with short pauses, to see where your normal voice sits.' : 'No clear voice was found in this sound.';
+  const text = `${what} ${floor > LOWEST ? `Anything quieter than ${db(floor)} is left out.` : 'Drag the red line right to leave out quiet noise.'}${isSample && !listening ? ' Press Live to see your own.' : ''}`;
+  if ($('meterText').textContent !== text) $('meterText').textContent = text;
+  $('floor').setAttribute('aria-valuetext', floor > LOWEST ? db(floor) : 'Off');
+  $('autoFloor').disabled = !range || !!exporting;
+}
+$('floor').oninput = e => { sound.floor = +e.target.value; dirty = true; soundChanged(); };
+$('autoFloor').onclick = () => { const range = normalVoice(listening?.raw ?? raw, !!listening); if (range) { sound.floor = range.floor; dirty = true; soundChanged(); } };
 $('reverse').onchange = e => { sound.reverse = e.target.checked; soundChanged(); };
 
 // ---- Export ----

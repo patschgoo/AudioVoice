@@ -5,14 +5,18 @@ import { Clip } from './clip.js';
 
 const TAU = Math.PI * 2;
 
-/** Everything off. pitch is in semitones, bass and treble in dB, speed a factor, the rest goes from 0 to 1. */
+/** The lowest sensitivity setting, in dB: nothing is too quiet. */
+export const LOWEST = -70;
+/** Everything off. pitch is in semitones, bass, treble and floor in dB, speed a factor, the rest goes from 0 to 1. */
 export const PLAIN = {
-  pitch: 0, speed: 1, reverse: false, bass: 0, treble: 0, phone: 0, robot: 0, drive: 0, chorus: 0, tremolo: 0, echo: 0, room: 0, even: 0, gate: 0,
+  // Cleaning up, which belongs to the person and the room, so choosing a voice leaves it alone.
+  floor: LOWEST, lift: 0, rumble: 0, pop: 0, hiss: 0,
+  pitch: 0, speed: 1, reverse: false, bass: 0, treble: 0, phone: 0, robot: 0, drive: 0, chorus: 0, tremolo: 0, echo: 0, room: 0, even: 0,
 };
 
 export const VOICES = [
   { id: 'plain', name: 'Original' },
-  { id: 'studio', name: 'Studio', bass: 3, treble: 3, even: 0.6, gate: 0.4 },
+  { id: 'studio', name: 'Studio', bass: 3, treble: 3, even: 0.6 },
   { id: 'deep', name: 'Deep', pitch: -5, bass: 4 },
   { id: 'giant', name: 'Giant', pitch: -9, bass: 6, room: 0.25 },
   { id: 'high', name: 'High', pitch: 5 },
@@ -29,9 +33,32 @@ export const VOICES = [
   { id: 'rewind', name: 'Backwards', reverse: true },
 ].map(voice => ({ ...PLAIN, ...voice }));
 
-const KEYS = Object.keys(PLAIN);
-export const sameSound = (x, y) => KEYS.every(key => x[key] === y[key]);
-export const isPlain = sound => sameSound(sound, PLAIN);
+export const CLEANUPS = [
+  { name: 'Off', lift: 0, rumble: 0, pop: 0, hiss: 0 },
+  { name: 'Light', lift: 0.35, rumble: 0.4, pop: 0.5, hiss: 0.4 },
+  { name: 'Strong', lift: 0.75, rumble: 0.8, pop: 1, hiss: 0.8 },
+];
+
+const same = (x, y, keys) => keys.every(key => x[key] === y[key]);
+export const CLEAN_KEYS = ['lift', 'rumble', 'pop', 'hiss'];
+export const VOICE_KEYS = Object.keys(PLAIN).filter(key => key !== 'floor' && !CLEAN_KEYS.includes(key));
+export const sameVoice = (x, y) => same(x, y, VOICE_KEYS);
+export const sameCleanup = (x, y) => same(x, y, CLEAN_KEYS);
+export const isPlain = sound => same(sound, PLAIN, Object.keys(PLAIN));
+
+const decibels = v => 20 * Math.log10(Math.max(v, 1e-5));
+/**
+ * Where a voice sits, from one peak per 50 ms: the range of the spoken parts in dB, and a setting between them and
+ * the quiet. Null when there is no clear difference between talking and pausing.
+ */
+export function voiceRange(peaks) {
+  if (peaks.length < 30) return null;
+  const all = Array.from(peaks, decibels).sort((a, b) => a - b), part = (list, f) => list[Math.floor((list.length - 1) * f)];
+  const quiet = Math.max(LOWEST, part(all, 0.05)), loud = part(all, 0.95);
+  if (loud < -50 || loud - quiet < 12) return null;
+  const spoken = all.filter(v => v > quiet + (loud - quiet) * 0.45), low = part(spoken, 0.1), high = part(spoken, 0.95);
+  return { low, high, floor: Math.round(Math.max(LOWEST + 1, Math.min(low - 5, quiet + (low - quiet) * 0.5))) };
+}
 
 /** One second-order filter, a state per channel. Coefficients after the Audio EQ Cookbook. */
 class Filter {
@@ -61,6 +88,37 @@ class Filter {
       }
       this.state[c] = [Math.abs(z1) < 1e-20 ? 0 : z1, Math.abs(z2) < 1e-20 ? 0 : z2];
     });
+  }
+}
+
+/** How strong a signal is from sample to sample: up fast, down slowly. */
+class Follower {
+  constructor(rate, up, down) { this.up = 1 - Math.exp(-1 / (rate * up)); this.down = 1 - Math.exp(-1 / (rate * down)); this.v = 0; }
+  next(x) { this.v += (x - this.v) * (x > this.v ? this.up : this.down); return this.v; }
+}
+
+/**
+ * Turns one part of the sound down, but only while it stands out from the rest: the thump of a P, or the
+ * hiss of an S. Comparing with the rest makes it work the same for quiet and loud voices.
+ */
+class Tamer {
+  constructor(rate, channels, { part, rest, calm, up, down }) {
+    const filters = list => list.map(([type, hz, db]) => new Filter(rate, channels).set(type, hz, db));
+    this.part = filters(part); this.rest = filters(rest); this.calm = filters(calm);
+    this.partLevel = new Follower(rate, up, down); this.restLevel = new Follower(rate, up, down);
+    this.wet = 0; this.glide = 1 - Math.exp(-1 / (rate * up));
+  }
+  /** Above `limit` times the rest it starts, at twice that it works fully. */
+  run(blocks, amount, limit) {
+    const through = filters => { const copy = blocks.map(b => b.slice()); for (const filter of filters) filter.run(copy); return copy; };
+    const part = through(this.part), rest = through(this.rest), calm = through(this.calm);
+    for (let i = 0; i < blocks[0].length; i++) {
+      let p = 0, r = 0;
+      for (let c = 0; c < blocks.length; c++) { p = Math.max(p, Math.abs(part[c][i])); r = Math.max(r, Math.abs(rest[c][i])); }
+      const ratio = this.partLevel.next(p) / (this.restLevel.next(r) + 0.001);
+      this.wet += (Math.max(0, Math.min(1, ratio / limit - 1)) * amount - this.wet) * this.glide;
+      blocks.forEach((s, c) => { s[i] += (calm[c][i] - s[i]) * this.wet; });
+    }
   }
 }
 
@@ -155,22 +213,37 @@ export class SoundChain {
     this.bass = filter(); this.treble = filter();
     this.phone = [filter().set('high', 350), filter().set('high', 350), filter().set('low', 3000), filter().set('low', 3000)];
     this.chorus = each(() => new Delay(rate * 0.04)); this.echo = each(() => new Delay(rate * 0.32)); this.room = each(c => new Room(rate, c));
-    this.loud = 0; this.open = 0; this.power = 0;
+    this.rumble = [filter(), filter()];
+    this.pop = new Tamer(rate, channels, { part: [['low', 110], ['low', 110]], rest: [['high', 180]], calm: [['high', 170], ['high', 170]], up: 0.002, down: 0.05 });
+    this.hiss = new Tamer(rate, channels, { part: [['high', 4500], ['high', 4500]], rest: [['low', 3000]], calm: [['treble', 4200, -13]], up: 0.0015, down: 0.03 });
+    this.loud = new Follower(rate, 0.0008, 0.05); this.open = 0; this.isOpen = false; this.speech = new Follower(rate, 0.006, 0.18); this.gain = 1;
+    this.power = 0;
+  }
+
+  /** Leave out what is quieter than the sensitivity setting, and raise quiet speech above it. */
+  sensitivity(blocks, { floor, lift }) {
+    const { rate } = this, limit = 10 ** (floor / 20), gate = floor > LOWEST, least = gate ? limit : 10 ** (-50 / 20);
+    const opens = 1 - Math.exp(-1 / (rate * 0.003)), closes = 1 - Math.exp(-1 / (rate * 0.03)), glide = 1 - Math.exp(-1 / (rate * 0.02));
+    for (let i = 0; i < blocks[0].length; i++) {
+      let v = 0; for (const s of blocks) v = Math.max(v, Math.abs(s[i]));
+      const loud = this.loud.next(v), speech = this.speech.next(v);
+      // It closes a little lower than it opens, so the ends of words are kept.
+      this.isOpen = loud > least * (this.isOpen ? 0.6 : 1);
+      const open = gate && !this.isOpen ? 0 : 1, gain = this.isOpen ? Math.max(1, Math.min(8, (0.35 / Math.max(speech, 1e-4)) ** (lift * 0.8))) : 1;
+      this.open += (open - this.open) * (open ? opens : closes); this.gain += (gain - this.gain) * glide;
+      for (const s of blocks) s[i] *= this.open * this.gain;
+    }
   }
 
   /** Change blocks in place, one Float32Array per channel. Settings may differ from call to call. */
   process(blocks, sound) {
+    if (isPlain(sound)) return;
     const { rate } = this, n = blocks[0].length, { robot, drive, tremolo } = sound;
     const every = change => blocks.forEach((s, c) => { for (let i = 0; i < n; i++) s[i] = change(s[i], this.time + i / rate, c); });
-    if (sound.gate) { // close in the pauses, where there is only noise
-      const limit = 0.002 * 10 ** (sound.gate * 1.2), fast = Math.exp(-1 / (rate * 0.005)), slow = Math.exp(-1 / (rate * 0.12)), glide = 1 - Math.exp(-1 / (rate * 0.01));
-      for (let i = 0; i < n; i++) {
-        let v = 0; for (const s of blocks) v = Math.max(v, Math.abs(s[i]));
-        this.loud = v > this.loud ? v + (this.loud - v) * fast : v + (this.loud - v) * slow;
-        this.open += ((this.loud > limit ? 1 : (this.loud / limit) ** 2 * 0.5) - this.open) * glide;
-        for (const s of blocks) s[i] *= this.open;
-      }
-    }
+    if (sound.floor > LOWEST || sound.lift) this.sensitivity(blocks, sound);
+    if (sound.rumble) for (const filter of this.rumble) filter.set('high', 30 + sound.rumble * 80).run(blocks);
+    if (sound.pop) this.pop.run(blocks, sound.pop, 1.1 - sound.pop * 0.5);
+    if (sound.hiss) this.hiss.run(blocks, Math.min(1, 0.3 + sound.hiss * 0.7), 1 - sound.hiss * 0.65);
     if (sound.pitch) this.pitch.run(blocks, sound.pitch);
     if (sound.bass) this.bass.set('bass', 180, sound.bass).run(blocks);
     if (sound.treble) this.treble.set('treble', sound.treble < 0 ? 1200 : 3500, sound.treble).run(blocks);

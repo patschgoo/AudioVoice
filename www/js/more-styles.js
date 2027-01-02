@@ -272,7 +272,7 @@ export const MORE_STYLES = [
   { group: 'Round', id: 'arc', name: 'Arc', draw: arc },
   { group: 'Round', id: 'vinyl', name: 'Record', draw: vinyl },
   { group: 'Round', id: 'radar', name: 'Radar', draw: radar },
-  { group: 'Round', id: 'globe', name: 'Globe', draw: globe },
+  { group: '3D', id: 'globe', name: 'Globe', draw: globe },
   { group: 'Bars and meters', id: 'peaks', name: 'Peaks', draw: peaks },
   { group: 'Bars and meters', id: 'meters', name: 'Meters', draw: meters },
   { group: 'Scenes', id: 'terrain', name: 'Terrain', draw: terrain },

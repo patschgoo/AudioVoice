@@ -4,11 +4,14 @@ Talk, or open a recording, and get an oscilloscope video of it with the sound in
 
 - **Live view.** Watch the microphone for as long as you like. Only the last 30 seconds are held in memory, and nothing is saved.
 - **Recording or file.** Record from a microphone, or open MP3, WAV, M4A, OGG, FLAC and most videos.
-- **44 styles.** Lines, round shapes, bars and meters, and scenes.
+- **58 styles.** Lines, 3D such as Tunnel, Wormhole, Black hole and Galaxy, round shapes, bars and meters, and scenes.
 - **Picture effects.** Trails, depth, beat zoom, kaleidoscope, glitch, pixels, bloom, film grain and more, as 8 ready-made
   mixes or with your own sliders, and 9 color filters.
-- **Sound effects.** 15 voices such as Deep, Robot, Phone and Cave, and sliders for pitch, speed, echo, room, noise and more.
+- **Sound effects.** 15 voices such as Deep, Robot, Phone and Cave, and sliders for pitch, speed, echo, room and more.
   They work on live view too, and never change the recording itself.
+- **Sensitivity and clean-up.** A bar shows how loud you are and where your normal voice sits; drag its line, and what is
+  quieter is left out. Quiet speech can be raised without raising the noise, and there is a pop filter, a de-esser for
+  sharp S sounds and a rumble filter.
 - **Background and title.** A fade, a glow or your own picture behind the wave, a title and a progress bar.
 - **Split by pitch.** 16 of the styles can draw 3, 5 or 8 frequency ranges as lines of their own, over each other
   or apart. This separates bass from treble, not one person from another.
@@ -44,13 +47,14 @@ release needs a private one.
 
 - `clip.js` holds uncompressed samples, from a file or a recording that is still growing.
 - `sound.js` works the sound effects into a clip, or into a microphone block by block.
+- `meter.js` draws the sensitivity bar and finds the normal voice.
 - `render.js` paints the picture for a moment `t`. It depends only on the clip, the time and the settings,
   so the live screen and a 4K export of the same moment match.
 - `export.js` renders and encodes frame by frame with WebCodecs. It is not a screen capture, so a slow
   computer takes longer but drops no frames, and a recording can be exported again in another style or size.
   Where there is a save dialog, the video goes straight to disk.
 
-`styles.js` and `more-styles.js` hold the wave styles, `effects.js` what is laid over them. To add a style, write a function
+`styles.js`, `more-styles.js` and `deep-styles.js` (3D) hold the wave styles, `effects.js` what is laid over them. To add a style, write a function
 in `more-styles.js` and add it to `MORE_STYLES`.
 
 ## Tests

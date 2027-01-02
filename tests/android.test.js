@@ -154,7 +154,10 @@ setTimeout(() => { console.error('Gave up after 15 minutes'); process.exit(1); }
   // Live view runs, and leaves nothing behind.
   await page.evaluate(() => document.getElementById('watch').click());
   await page.waitForSelector('#live.view:not([hidden])', { timeout: 15000 });
+  await reveal(page, '#meter');
   await wait(1500);
+  assert.match(await page.textContent('#meterText'), /^(Talk for|Your normal voice)/);
+  shot('android-sensitivity');
   await page.evaluate(() => document.getElementById('watch').click());
   await page.waitForSelector('#live', { state: 'hidden' });
   assert.equal(await page.textContent('#source'), 'tone');

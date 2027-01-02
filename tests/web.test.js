@@ -154,7 +154,7 @@ const { OUT, assert, run, writeWav, probe, near, choose, exportTo, layoutProblem
     const page = await open();
     // Every style draws something of its own, and splitting changes the picture where it is offered.
     const names = await page.locator('#styles button').allTextContents(), seen = new Set();
-    assert.equal(names.length, 44);
+    assert.equal(names.length, 58);
     const picture = () => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(document.getElementById('screen').toDataURL('image/jpeg', 0.5))))));
     for (const name of names) {
       await style(page, name);
@@ -168,7 +168,7 @@ const { OUT, assert, run, writeWav, probe, near, choose, exportTo, layoutProblem
         await choose(page, ['Off']);
       }
     }
-    assert.equal(seen.size, 44);
+    assert.equal(seen.size, 58);
 
     // Full screen fills the window, hides its controls when idle, and Escape leaves it.
     await page.click('#full');
@@ -364,6 +364,49 @@ const { OUT, assert, run, writeWav, probe, near, choose, exportTo, layoutProblem
     assert.ok((await tone('recorded')).hz > 200);
   };
 
+  const clean = async () => {
+    const page = await open1('clean', 1);
+    // Quiet noise goes, a voice stays, quiet speech comes up, a thump and a hiss go down.
+    const db = await page.evaluate(async () => {
+      const { PLAIN, applySound } = await import('/js/sound.js'), { Clip } = await import('/js/clip.js');
+      const T = Math.PI * 2, rate = 48000, noise = i => { const v = Math.sin(i * 127.1 + 1) * 43758.5453; return (v - Math.floor(v)) * 2 - 1; };
+      const voice = i => { let v = 0; for (let k = 1; k < 14; k++) v += Math.sin(T * 120 * k * i / rate) / k; return v * 0.15; }, hiss = i => (noise(i) - 2 * noise(i - 1) + noise(i - 2)) * 0.05;
+      const change = async (make, sound) => {
+        const clip = new Clip(rate, 1); clip.append([Float32Array.from({ length: rate * 2 }, (_, i) => make(i))]);
+        const power = c => c.read(0, rate, new Float32Array(rate * 0.9)).reduce((sum, v) => sum + v * v, 1e-9);
+        return 10 * Math.log10(power(await applySound(clip, { ...PLAIN, ...sound })) / power(clip));
+      };
+      const all = { floor: -45, pop: 1, hiss: 1 };
+      return { voice: await change(voice, all), noise: await change(i => noise(i) * 0.003, { floor: -45 }), quiet: await change(i => voice(i) * 0.1, { lift: 1, floor: -45 }), noiseWithLift: await change(i => noise(i) * 0.002, { lift: 1 }),
+        thump: await change(i => Math.sin(T * 50 * i / rate) * 0.4 + voice(i) * 0.1, { pop: 1 }), s: await change(hiss, { hiss: 1 }), rumble: await change(i => Math.sin(T * 40 * i / rate) * 0.3, { rumble: 1 }) };
+    });
+    console.log('cleaning up, in dB', db);
+    near(db.voice, 0, 1, 'a normal voice stays'); near(db.noiseWithLift, 0, 0.5, 'noise is not raised');
+    assert.ok(db.noise < -40 && db.quiet > 8 && db.thump < -15 && db.s < -6 && db.rumble < -15, JSON.stringify(db));
+    // The bar: a voice with pauses has a range, and the button sets the line below it.
+    const talk = writeWav('talk.wav', { seconds: 4, from: 0, channels: 1 }), fs = require('node:fs'), data = fs.readFileSync(talk);
+    for (let i = 0; i < (data.length - 44) / 2; i++) if (i / 44100 % 1 > 0.6) data.writeInt16LE(Math.round(data.readInt16LE(44 + i * 2) * 0.004), 44 + i * 2);
+    fs.writeFileSync(talk, data);
+    await page.click('#tab-sound');
+    assert.match(await page.textContent('#meterText'), /No clear voice/);
+    assert.equal(await page.isDisabled('#autoFloor'), true);
+    await page.setInputFiles('#file', talk);
+    await page.waitForFunction(() => /^Your normal voice/.test(document.getElementById('meterText').textContent));
+    await page.click('#autoFloor');
+    const floor = +await page.inputValue('#floor');
+    assert.ok(floor > -55 && floor < -15, `line at ${floor}`);
+    await page.click('#cleanups button:nth-child(3)');
+    await page.getByRole('button', { name: 'Robot' }).click(); await page.getByRole('button', { name: 'Original' }).click();
+    assert.deepEqual([+await page.inputValue('#floor'), await page.getAttribute('#cleanups button:nth-child(3)', 'aria-pressed')], [floor, 'true'], 'a voice leaves the clean-up alone');
+    await page.click('#cleanups button:nth-child(1)'); await page.waitForTimeout(400);
+    await choose(page, ['Only sound', 'WAV']);
+    const out = fs.readFileSync(await exportTo(page, 'talk-clean.wav')), at = seconds => Math.max(...Array.from({ length: 2000 }, (_, i) => Math.abs(out.readInt16LE(44 + (Math.round(seconds * out.readUInt32LE(24)) + i) * 2))));
+    assert.ok(at(1.3) > 10000 && at(1.9) < 3, `talking ${at(1.3)}, pause ${at(1.9)}`);
+    // Live, the bar follows the microphone.
+    await page.click('#tab-sound'); await page.click('#watch'); await page.waitForSelector('#live:not([hidden])');
+    await page.waitForFunction(() => { const c = document.getElementById('meter'); return /Talk for|normal voice/.test(document.getElementById('meterText').textContent) && c.getContext('2d').getImageData(0, c.height / 2, c.width, 1).data.filter((v, i) => i % 4 === 3 && v === 255).length > 20; });
+  };
+
   const colors = async () => {
     const page = await open(), color = () => page.evaluate(() => JSON.parse(localStorage.getItem('audiovoice')).look.a);
     // The app's own color mixer: a swatch, the sliders, a typed code, and black without losing the hue.
@@ -411,9 +454,9 @@ const { OUT, assert, run, writeWav, probe, near, choose, exportTo, layoutProblem
   }));
 
   // node tests/web.test.js formats effects: only these parts.
-  const parts = { live, file, sizes, disk, watching, looks, clear, colors, formats, effects, sounds, places, layouts };
+  const parts = { live, file, sizes, disk, watching, looks, clear, colors, formats, effects, sounds, clean, places, layouts };
   const only = process.argv.slice(2);
-  for (const group of [['live', 'file', 'sizes', 'disk', 'watching', 'looks', 'clear', 'colors'], ['formats', 'effects', 'sounds', 'places'], ['layouts']]) {
+  for (const group of [['live', 'file', 'sizes', 'disk', 'watching', 'looks', 'clear', 'colors'], ['formats', 'effects', 'sounds', 'clean', 'places'], ['layouts']]) {
     await Promise.all(group.filter(name => !only.length || only.includes(name)).map(name => parts[name]().catch(e => { e.message = `${name}: ${e.message}`; throw e; })));
   }
   assert.deepEqual(errors, []);

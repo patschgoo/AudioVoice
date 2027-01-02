@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>AudioVoice</title>
-<meta name="claude:search" content="Audio oscilloscope and voice visualizer. Show the microphone live, record your voice or open an audio file, watch it in 44 wave styles, add picture effects, color filters, a title and sound effects such as deep voice, robot or echo, and export video, sound or both in many formats. Looks like a bench oscilloscope with a dark screen in a grey housing. Also known as an audiogram or waveform video maker.">
+<meta name="claude:search" content="Audio oscilloscope and voice visualizer. Show the microphone live, record your voice or open an audio file, watch it in 58 wave styles, add picture effects, color filters, a title and sound effects such as deep voice, robot or echo, clean up a voice with a sensitivity bar, pop filter and de-esser, and export video, sound or both in many formats. Looks like a bench oscilloscope with a dark screen in a grey housing. Also known as an audiogram or waveform video maker.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="icon.png">
 <link rel="stylesheet" href="app.css">
@@ -52,7 +52,7 @@
       </fieldset>
       <fieldset>
         <legend>Shape</legend>
-        <label class="knob">Sensitivity <input type="range" id="gain" min="0.3" max="3" step="0.05"></label>
+        <label class="knob">Wave height <input type="range" id="gain" min="0.3" max="3" step="0.05"></label>
         <label class="knob">Time window <input type="range" id="window" min="10" max="120" step="1"></label>
         <label class="knob">Thickness <input type="range" id="thickness" min="0.4" max="4" step="0.1"></label>
         <label class="knob">Glow <input type="range" id="glow" min="0" max="2" step="0.05"></label>
@@ -126,6 +126,20 @@
     </div>
 
     <div id="sound" role="tabpanel" aria-labelledby="tab-sound">
+      <fieldset>
+        <legend>Sensitivity</legend>
+        <div class="meter">
+          <canvas id="meter" aria-hidden="true"></canvas>
+          <input type="range" id="floor" min="-70" max="0" step="1" aria-label="Leave out what is quieter than" aria-describedby="meterText">
+        </div>
+        <p class="fine tight" id="meterText"></p>
+        <button id="autoFloor" class="wide">Set it for my voice</button>
+      </fieldset>
+      <fieldset>
+        <legend>Clean up</legend>
+        <div class="chips" id="cleanups" role="group" aria-label="Ready-made clean-up"></div>
+        <div id="cleanKnobs"></div>
+      </fieldset>
       <fieldset>
         <legend>Voice</legend>
         <div class="chips" id="voices" role="group" aria-label="Ready-made voices"></div>

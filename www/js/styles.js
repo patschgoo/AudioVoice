@@ -5,6 +5,7 @@ import { column, BANDS, HOP } from './spectrum.js';
 import { alpha, mix, rgb } from './palettes.js';
 import { TAU, clamp, soft, random, glowStroke, samples, wave, loudness, smooth, curve, bandLevel, spectrum } from './paint.js';
 import { MORE_STYLES } from './more-styles.js';
+import { DEEP_STYLES } from './deep-styles.js';
 
 function scope(env) {
   const { w, h, u, t, look, gain, line } = env;
@@ -459,7 +460,7 @@ const ALL = [
   { group: 'Round', id: 'pulse', name: 'Pulse', draw: pulse },
   { group: 'Round', id: 'sunburst', name: 'Sunburst', draw: sunburst },
   { group: 'Round', id: 'blob', name: 'Blob', draw: blob },
-  { group: 'Round', id: 'tunnel', name: 'Tunnel', draw: tunnel },
+  { group: '3D', id: 'tunnel', name: 'Tunnel', draw: tunnel },
   { group: 'Bars and meters', id: 'bars', name: 'Voice bars', draw: bars },
   { group: 'Bars and meters', id: 'equalizer', name: 'Equalizer', draw: equalizer },
   { group: 'Bars and meters', id: 'towers', name: 'Towers', draw: towers },
@@ -472,5 +473,5 @@ const ALL = [
   { group: 'Scenes', id: 'sparks', name: 'Sparks', draw: sparks },
 ];
 
-// Shown group by group, in the order the groups first appear.
-export const STYLES = [...new Set(ALL.map(style => style.group))].flatMap(group => [...ALL, ...MORE_STYLES].filter(style => style.group === group));
+// Shown group by group.
+export const STYLES = ['Lines', '3D', 'Round', 'Bars and meters', 'Scenes'].flatMap(group => [...ALL, ...MORE_STYLES, ...DEEP_STYLES].filter(style => style.group === group));

@@ -4,7 +4,7 @@ import { Clip } from './clip.js';
  * Open the microphone and grow a Clip with uncompressed samples until stop().
  * @param live    only look: nothing but the last seconds is kept
  * @param change  optional (rate) => (blocks) => void, which puts sound effects into the samples in place
- * @returns       clip is what to show, raw the untouched recording (the same one without effects)
+ * @returns       clip is what to show, raw the untouched sound (the same one without `change`)
  */
 export async function listen(deviceId, live = false, change) {
   if (!navigator.mediaDevices?.getUserMedia) throw new DOMException('No microphone access here', 'NotAllowedError');
@@ -25,7 +25,7 @@ export async function listen(deviceId, live = false, change) {
     const raw = clip, shown = change ? new Clip(context.sampleRate, 1, clip.name, 30) : clip, effect = change?.(context.sampleRate);
     const take = blocks => {
       if (!effect) { clip.append(blocks); return; }
-      if (!live) raw.append(blocks);
+      raw.append(blocks);
       const copy = blocks.map(b => b.slice());
       effect(copy); shown.append(copy);
     };
